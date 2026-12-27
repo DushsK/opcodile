@@ -50,8 +50,8 @@ Matrix walk: rows, then columns
 Memory & cache
 Deeper
 matrix_walk.s
-Fills a 16 × 16 matrix row by row, then sums it column by column. Same data, very different locality.
-Watch: Run it, then compare the L1 data cache: the row-order fill hits on every block it touches, the column walk does not.
+Fills a 32 × 64 matrix row by row, then sums it column by column. The matrix takes 8 KiB.
+Watch: In Memory with the default 4 KiB L1 data cache, run to the breakpoint. Three of every four writes hit. Run again: misses rise but hits stay at 1536.
 Open in Code
 then look in Memory
 Load-use hazard lab

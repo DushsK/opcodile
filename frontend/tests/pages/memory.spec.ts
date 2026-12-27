@@ -31,3 +31,20 @@ test('the words around $gp are shown, and an address past the program says where
   await expect(heading).toHaveText('0x00500000 in .text');
   await expect(page.getByText('There are no instructions here: the last one of this program is at 0x00400004.')).toBeVisible();
 });
+
+test('the matrix walk reuses blocks across a row but misses down each column', async ({ page }) => {
+  await open(page, '/memory?example=matrix');
+  const status = page.locator('header [role=status]');
+  const cache = page.getByRole('table', { name: 'Cache statistics' });
+  const counts = cache.getByRole('row').filter({ hasText: 'Hits' }).getByRole('cell');
+
+  await page.keyboard.press('F5');
+  await expect(status).toHaveText(/^Paused/, { timeout: 20_000 });
+  // The first store in each 16-byte block misses, then three stores hit.
+  await expect(counts).toHaveText(['1536', '512']);
+
+  await page.keyboard.press('F5');
+  await expect(status).toHaveText(/^Finished/, { timeout: 20_000 });
+  // All 2048 loads miss. The hit count stays where the row fill left it.
+  await expect(counts).toHaveText(['1536', '2560']);
+});

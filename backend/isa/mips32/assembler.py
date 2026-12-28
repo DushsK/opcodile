@@ -274,7 +274,9 @@ class MipsAssembler:
             # String directives take a list of quoted strings, with escape sequences
             if directive in ['.asciiz', '.ascii']:
                  args = self._parse_string_list(args_str, directive, line_num, original_line)
-            elif args_str: # For other directives like .word, .byte, .space, .globl
+            elif directive == '.globl':
+                args = args_str.replace(',', ' ').split()
+            elif args_str: # For other directives like .word, .byte, .space
                 args = split_operands(args_str)
 
             # Validate directive name

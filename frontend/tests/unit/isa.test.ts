@@ -96,6 +96,8 @@ describe('a line of a program', () => {
   it('has a statement after its label', () => {
     expect(statement('  loop: addi $t0, $t0, 1   # count: up', mips.language)).toBe('addi $t0, $t0, 1');
     expect(statement('main:', mips.language)).toBe('');
+    for (const label of ['main :', '$L1:', '.L1:', 'main.loop:', 'été:']) expect(statement(`${label} li $v0 4`, mips.language)).toBe('li $v0 4');
+    expect(statement('.word 5:3', mips.language)).toBe('.word 5:3');
     expect(statement('    lw $t0, 4($sp)', mips.language)).toBe('lw $t0, 4($sp)');
   });
 });

@@ -32,21 +32,23 @@ npm run test:pages                            # its pages in Chrome: keyboard, a
 
 What the pages say is kept as text in `tests/pages/reference/texts-*.txt`, for an integer program, a floating-point program and one that stops with an exception. When a text is meant to change, run `npm run test:pages -- texts --update-snapshots`, read the diff and commit it.
 
-The appearance test compares each page with a picture in `tests/pages/reference`. Fonts are drawn a little differently on each system, so the pictures come from CI and the test runs only on Linux. When a change is meant to look different, CI fails and offers the new pictures: look at them, then commit them with the change. What the failed tests saw is there too, as `page-test-results`.
+The appearance test compares each page with a picture in `tests/pages/reference`. Fonts are drawn a little differently on each system, so the pictures come from CI and the test runs only on Linux. When a change is meant to look different, CI fails and offers the new pictures: look at them, then commit them with the change. What the failed tests saw is there too, as `page-test-results-1` to `-3`.
 
 ```bash
 rm -r tests/pages/reference                   # the download does not replace files
-gh run download <run id> -n page-pictures -D tests/pages/reference
+gh run download <run id> -n page-pictures-1 -D tests/pages/reference   # or -2 or -3: the part that failed
 ```
 
 ## Layout
 
 - `src/app/`: one route per view: `/` (Code), `/datapath`, `/memory`, `/profile`, `/convert` and `/learn`
-- `src/components/`: the shell and navigation, the code editor, the datapath and pipeline figures, and the inspector panels
+- `src/components/`: the shell and navigation, the code editor, the pipeline figure, and the inspector panels
 - `src/lib/engine/`: `types.ts` is the interface to the simulator and the rules it keeps; `browser.ts` implements it with a Web Worker (`worker.mjs`), `http.ts` with the backend's REST and Socket.IO API
 - `src/lib/store.ts`: the zustand store that holds the editor buffer, machine state and settings
 - `src/lib/types.ts`: TypeScript types for the state the backend returns
 - `src/lib/useMachine.ts`: the hook components use to read data derived from that state
-- `src/lib/mips.ts`, `format.ts`, `examples.ts`, `reference.ts`: instruction decoding and the datapath model, number formatting, the example programs, and the instruction and syscall reference
+- `src/isa/`: `types.ts` is everything the pages need to know of an instruction set, `index.ts` finds one by its id, and `derive.ts` works out names and the instruction reference from its data; components get theirs with `useIsa()`
+- `src/isa/mips32/`: MIPS32: `decode.ts` reads an instruction word, `activate.ts` works out what the datapath does with it, `Figure.tsx` draws that, `language.ts` colours the editor, `panels.tsx` shows HI, LO, the FPU and Coprocessor 0, `examples.ts` holds the example programs, `learn.tsx` the guides, the questions and the differences from MARS, and `table.generated.ts` comes from `isa/mips32/`
+- `src/lib/format.ts`: number formatting
 
 Colours, type and spacing follow [`DESIGN.md`](../DESIGN.md); the tokens live in `src/app/globals.css`.

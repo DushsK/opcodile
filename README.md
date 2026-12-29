@@ -39,9 +39,9 @@ It's a web app built for people learning computer architecture on their own. The
 ### Look inside
 
 - **Datapath:** the single-cycle datapath, with the wires the current instruction uses drawn in black, asserted control lines in blue, and a table of control signals
-- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with forwarding on or off and four branch predictors (always not taken, always taken, 1-bit, 2-bit)
-- **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics
-- **Profile:** cycles, CPI, stalls, flushes, branch prediction accuracy and cache hit rates for the run
+- **Pipeline:** a five-stage (IF ID EX MEM WB) diagram showing stalls, forwarding and flushed instructions, with a slider to look at any of its cycles, forwarding on or off, four branch predictors (always not taken, always taken, 1-bit, 2-bit), branches resolved in ID, EX or MEM, and multiplications and divisions as slow as you like
+- **Memory:** the address space by region (text, data, heap, stack, kernel, memory-mapped I/O), words decoded as instructions, and L1 instruction and data cache sets with hit/miss statistics, a miss penalty, and LRU, FIFO or random replacement
+- **Profile:** cycles, CPI, stalls, flushes, cycles lost to cache misses and slow instructions, branch prediction accuracy and cache hit rates for the run
 
 <img alt="The Datapath view: the single-cycle datapath for a taken bgtz with its control signals, above a five-stage pipeline diagram showing a load-use stall and a flushed instruction" src="docs/images/datapath.png">
 
@@ -71,7 +71,7 @@ It's a web app built for people learning computer architecture on their own. The
 | Macros | `%macro name(args)` … `%end_macro`; multi-file assembly through the API |
 | Syscalls | 1–17 in the MARS/SPIM numbering: print and read for int, float, double, string and char; `sbrk`; `exit` and `exit2`. File `open`/`read`/`write`/`close` follow MARS's descriptor rules on in-memory files that last until the program is loaded again; descriptor 0 reads the console and 1 and 2 print to it |
 | Memory map | MARS's: 4 MiB each for text, data, stack and the kernel segments, and the memory-mapped I/O page at `0xFFFF0000`; any other access, or one to the text segment, is an address error. No device is attached to the I/O page yet, so it reads as plain memory |
-| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID; the four predictors above; LRU, write-allocate L1 instruction and data caches (latency is reported but not added to CPI) |
+| Timing model | Trace-driven, in-order five-stage pipeline; forwarding on or off; branches resolved in ID, EX or MEM; the four predictors above; write-allocate L1 instruction and data caches with LRU, FIFO or random replacement; a miss penalty of 0 to 1000 cycles, and 1 to 100 cycles in EX for multiplications and divisions (by default a miss costs nothing and every instruction spends one cycle in EX) |
 
 Most programs written for MARS 4.5 assemble and run unchanged. The pseudo-instructions MARS also has expand to the same machine words, so addresses line up too; execution starts at `main` when it is declared `.globl`, as with MARS's start-at-main setting; exceptions stop the program with MARS's messages; and `read_string`, `print_float` and `print_double` store and print exactly as MARS does. The backend tests run [23 complete programs](backend/tests/mars_programs/) and compare their output with MARS's. What is missing is mostly less common instructions, such as the unaligned `lwl`, `lwr`, `swl`, `swr` and `ulw` and the overflow-checking `mulo`. As in MARS's default mode, branch delay slots are not simulated, so `jal` links to PC + 4.
 
@@ -139,40 +139,45 @@ flowchart LR
   Flask --> Session
   Session --> Asm["Preprocessor<br/>+ assembler"]
   Session --> Dis["Disassembler"]
-  Session --> Sim["Functional simulator<br/>MMU · FPU · CP0 · file system"]
+  Session --> Sim["Functional simulator<br/>memory · FPU · CP0 · file system"]
   Sim --> Timing["Timing model<br/>pipeline + L1 caches"]
 ```
 
-The assembler, disassembler and simulator are written from scratch in Python. Every instruction is described once, in [`isa/mips32/instructions.toml`](isa/mips32/instructions.toml): its encoding, operands, the registers it reads and writes, how the datapath figure routes it, and its reference text. [`tools/gen_isa.py`](tools/gen_isa.py) turns that file into Python and TypeScript tables, which the assembler, disassembler, simulator, timing model and the browser's decoder all read, and each instruction's behaviour is one function in [`backend/isa/mips32/semantics.py`](backend/isa/mips32/semantics.py). The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a record of everything it did to the timing model. A program's records can also be saved as a [trace](docs/spec/trace-v1.md), which the timing model can replay on its own and which can be compared with another engine's. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, the page gets about 20 updates a second.
+The assembler, disassembler and simulator are written from scratch in Python. Every instruction is described once, in [`isa/mips32/instructions.toml`](isa/mips32/instructions.toml): its encoding, operands, the registers it reads and writes, how the datapath figure routes it, and its reference text. [`tools/gen_isa.py`](tools/gen_isa.py) turns that file into Python and TypeScript tables, which the assembler, disassembler, simulator, timing model and the browser's decoder all read, and each instruction's behaviour is one function in [`backend/isa/mips32/semantics.py`](backend/isa/mips32/semantics.py). The registers, the memory map, the exceptions and the syscalls are described beside it, in [`registers.toml`](isa/mips32/registers.toml) and [`environment.toml`](isa/mips32/environment.toml), and the Python code reads them from the same generated tables. The simulator executes each instruction, records an undo delta so stepping backward is exact, and passes a record of everything it did to the timing model. A program's records can also be saved as a [trace](docs/spec/trace-v1.md), which the timing model can replay on its own and which can be compared with another engine's. The timing model works out stage occupancy, hazards, branch prediction and cache behaviour from that trace. When you change the timing configuration, the instructions already executed are replayed through the new model. During a run, the page gets about 20 updates a second.
 
 ## Project layout
 
 ```text
-isa/mips32/               instructions.toml, the instruction table; generated table.json and golden.json
-tools/                    gen_isa.py generates the instruction tables from it; traces.py records and compares traces; session_script.py prints the answer to every kind of request
+isa/mips32/               instructions.toml, the instruction table; registers.toml; environment.toml, the memory map, exceptions and syscalls; generated table.json and golden.json
+tools/                    gen_isa.py generates the tables that the code reads from them; check_platform.py finds what belongs to one instruction set in the code that all share; traces.py records and compares traces; session_script.py prints the answer to every kind of request
 conformance/mips32/       programs for every documented machine choice, and reference traces of all test programs
 backend/
-  isa/                    generated _table.py, bit-field helpers, semantics.py (one function per instruction)
+  isa/                    base.py, what an instruction set must provide; bit-field helpers
+  isa/mips32/             the code of MIPS32:
+    _table.py             generated from isa/mips32/
+    preprocessor.py       macros and multi-file merge
+    assembler.py          labels, directives and encoding; dialect.py has the pseudo-instructions and number formats
+    disassembler.py       machine code back to assembly
+    machine.py            functional simulator and step-back history; fpu.py, coproc0.py and console.py are parts of it
+    semantics.py          one function per instruction
   app.py                  Flask REST + Socket.IO API, a thin layer over session.py
   session.py              one user's machine: checks and answers requests, runs programs in slices
-  mips_preprocessor.py    macros and multi-file merge
-  mips_assembler.py       assembler: pseudo-instructions, directives, encoding
-  mips_disassembler.py    machine code back to assembly
-  mips_simulator.py       functional simulator and step-back history
+  machine.py              the run loop, breakpoints and console that every instruction set's machine has
   timing_model.py         pipeline and cache timing
   cache_simulator.py      cache levels used by the timing model
   trace.py  tracer.py     execution traces: read, write, check, compare; run a program and record one
-  mips_fpu.py  mips_coproc0.py  mips_mmu.py  vfs.py
+  vfs.py                  the files that a program's syscalls open, in memory
   tests/                  pytest suite; mars_programs/ holds whole programs checked against MARS
 frontend/src/
-  isa/mips32/             generated table and the decoder built on it
+  isa/                    what the pages need to know of an instruction set, and helpers that read it
+    mips32/               MIPS32: generated table, decoder, datapath figure, register panels, editor language, examples, texts of Learn
   app/                    routes: / (Code), datapath, memory, profile, convert, learn
-  components/             editor, inspector, datapath and pipeline figures, app shell
-  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, decoding helpers, examples, reference
-frontend/tests/unit/      unit tests of lib/ and the decoder (Vitest)
+  components/             editor, inspector, pipeline figure, app shell
+  lib/                    engine/ (the interface to the simulator; in a Web Worker or over HTTP), store, number formats
+frontend/tests/unit/      unit tests of lib/ and isa/ (Vitest)
 frontend/tests/pages/     tests of the built pages in Chrome (Playwright, axe), with reference pictures
 frontend/public/_headers  the headers of the built site, with its content security policy
-docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format
+docs/                     specifications, design notes and screenshots; spec/trace-v1.md is the trace format, spec/isa-module-v1.md what an instruction set provides
 ```
 
 ## Testing
@@ -181,7 +186,8 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs these checks on
 
 ```bash
 # Backend, from the repo root with the venv active
-python tools/gen_isa.py --check     # the generated instruction tables match instructions.toml
+python tools/gen_isa.py --check     # the generated tables match the TOML files
+python tools/check_platform.py      # the code that all instruction sets share names nothing of MIPS32
 python -m pytest backend/tests
 
 # Frontend, from frontend/
@@ -210,6 +216,8 @@ python tools/traces.py diff one.jsonl two.jsonl # where two traces part
 
 To add an instruction, add an entry to `isa/mips32/instructions.toml`, run `python tools/gen_isa.py`, and write its function in `backend/isa/mips32/semantics.py`; the assembler, disassembler, timing model, the browser's decoder and the Learn page's reference read it from the generated tables. `clz` and `clo` were added this way. CI fails if a generated file is out of date, and both decoders are checked against `isa/mips32/golden.json`, one word per instruction. A separate CI job assembles one line per instruction with GNU binutils for MIPS (`python tools/check_gnu_encodings.py`, which needs `binutils-mips-linux-gnu`) and checks that every word matches, apart from `clz` and `clo`, whose rt field GNU as fills with rd where MARS leaves it 0.
 
+An instruction set is a module, and MIPS32 is the only one so far. [`docs/spec/isa-module-v1.md`](docs/spec/isa-module-v1.md) says what one provides, with a small part of RV32I as the example.
+
 ## Roadmap
 
 Ideas being explored, roughly in order:
@@ -224,7 +232,7 @@ Ideas being explored, roughly in order:
 
 ## Contributing
 
-Issues and pull requests are welcome. Branch off `develop`, keep commits small and in [Conventional Commits](https://www.conventionalcommits.org/) style, make sure the tests pass, and open the pull request against `develop`.
+Issues and pull requests are welcome. Pull requests go to `develop`, not `main`; [CONTRIBUTING.md](CONTRIBUTING.md) has the conventions for branches, commits and tests.
 
 ## Acknowledgements
 

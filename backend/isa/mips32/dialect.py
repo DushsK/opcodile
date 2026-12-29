@@ -1,58 +1,19 @@
-# backend/mips_consts.py
+"""What MIPS32 assembly text means beyond the real instructions: registers, numbers, addresses, directives and how
+each pseudo-instruction expands, as in MARS. Only the assembler and the preprocessor read text."""
+import re
 
-# MIPS Register Map (Name to Number)
-REGISTER_MAP = {
-    "$zero": 0, "$0": 0,
-    "$at": 1, "$1": 1,
-    "$v0": 2, "$2": 2,
-    "$v1": 3, "$3": 3,
-    "$a0": 4, "$4": 4,
-    "$a1": 5, "$5": 5,
-    "$a2": 6, "$6": 6,
-    "$a3": 7, "$7": 7,
-    "$t0": 8, "$8": 8,
-    "$t1": 9, "$9": 9,
-    "$t2": 10, "$10": 10,
-    "$t3": 11, "$11": 11,
-    "$t4": 12, "$12": 12,
-    "$t5": 13, "$13": 13,
-    "$t6": 14, "$14": 14,
-    "$t7": 15, "$15": 15,
-    "$s0": 16, "$16": 16,
-    "$s1": 17, "$17": 17,
-    "$s2": 18, "$18": 18,
-    "$s3": 19, "$19": 19,
-    "$s4": 20, "$20": 20,
-    "$s5": 21, "$21": 21,
-    "$s6": 22, "$22": 22,
-    "$s7": 23, "$23": 23,
-    "$t8": 24, "$24": 24,
-    "$t9": 25, "$25": 25,
-    "$k0": 26, "$26": 26,
-    "$k1": 27, "$27": 27,
-    "$gp": 28, "$28": 28,
-    "$sp": 29, "$29": 29,
-    "$fp": 30, "$30": 30,
-    "$ra": 31, "$31": 31,
-}
+from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS, REGISTERS
+from backend.isa.mips32.fpu import double_to_bits64, float_to_bits32
 
-# Reverse map for disassembler (Number to Preferred Name)
-REGISTER_MAP_REV = {v: k for k, v in REGISTER_MAP.items() if k.startswith('$') and k not in ['$0', '$1', '$2', '$3', # etc - choose one canonical name per number
-                                                                                                 '$4', '$5', '$6', '$7',
-                                                                                                 '$8', '$9', '$10','$11',
-                                                                                                 '$12','$13','$14','$15',
-                                                                                                 '$16','$17','$18','$19',
-                                                                                                 '$20','$21','$22','$23',
-                                                                                                 '$24','$25','$26','$27',
-                                                                                                 '$28','$29','$30','$31']}
-REGISTER_MAP_REV[0] = '$zero' # Ensure $zero is preferred name for 0
+# The number of each general register, by the names that assembly accepts: $t0 or $8
+REGISTER_MAP = {name: number for number, name in REGISTERS["gpr"]["names"].items()}
+REGISTER_MAP.update({f"{REGISTERS['gpr']['numeric']}{number}": number for number in REGISTERS["gpr"]["names"]})
+FP_REGISTER_MAP = {name: number for number, name in REGISTERS["fpr"]["names"].items()}
 
 # --- Pseudo Instructions and Handlers ---
-# Map pseudo instruction name to a handler function in MipsAssembler
-# These functions will take (parsed_line, symbol_table, current_address)
-# and return a list of *base* instruction dictionaries or None on error.
+# A handler takes (parsed_line, symbol_table, current_address) and returns a list of *base* instruction
+# dictionaries, or on an error its message, or None for the assembler to word it.
 
-# Placeholder: Define the actual functions in MipsAssembler class
 def _expand_move(parsed_line, symbol_table, current_address):
     # move $dst, $src -> addu $dst, $zero, $src (as MARS expands it)
     ops = parsed_line["operands"]
@@ -358,10 +319,10 @@ _UNARY_FORMS = {
 # div/divu/rem/remu rd, rs, rt: the divide instruction, and where the result is read from
 _DIVIDE_FORMS = {"div": ("div", "mflo"), "divu": ("divu", "mflo"), "rem": ("div", "mfhi"), "remu": ("divu", "mfhi")}
 
-# The first address sbrk hands out, as in MARS
-HEAP_START = 0x10040000
-# The first address after the 4 MiB that static data and the heap share
-DATA_SEGMENT_LIMIT = 0x10400000
+# The first address sbrk hands out
+HEAP_START = ENVIRONMENT["start"]["heap"]
+# The first address after the segment that static data and the heap share
+DATA_SEGMENT_LIMIT = next(s["last"] + 1 for s in ENVIRONMENT["segments"] if s["first"] <= HEAP_START <= s["last"])
 
 # --- Directives Set ---
 DIRECTIVES = {
@@ -371,18 +332,11 @@ DIRECTIVES = {
 }
 
 
-# =====================================================================
-# Coprocessor 1 (FPU), Coprocessor 0 and SPECIAL2 definitions
-# =====================================================================
-import struct as _struct
-import re as _re
-
-from backend.isa.mips32._table import INSTRUCTIONS as _ISA_INSTRUCTIONS, REAL as _ISA_REAL
-
+# --- Numbers, operands and addresses ---
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
 
-_NUMBER = _re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
+_NUMBER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
 
 
 def parse_int(text):
@@ -390,7 +344,7 @@ def parse_int(text):
     such as 'a' or '\\n'. 08 cannot be octal and is decimal, though not after a sign. Raises
     ValueError otherwise."""
     t = text.strip()
-    m = _re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
+    m = re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
     if m:
         c = m.group(1)
         return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
@@ -429,30 +383,11 @@ def split_operands(text):
     parts.append(''.join(current))
     return [p.strip() for p in parts if p.strip()]
 
-FP_REGISTER_MAP = {f"$f{i}": i for i in range(32)}
-
-def float_to_bits32(value):
-    """IEEE-754 single bit pattern of a Python float (overflow rounds to +/-inf). A NaN is always the
-    canonical one, as in MARS; the bits Python's own arithmetic leaves depend on the host processor."""
-    if value != value:
-        return 0x7FC00000
-    try:
-        return _struct.unpack('<I', _struct.pack('<f', value))[0]
-    except OverflowError:
-        return 0x7F800000 if value > 0 else 0xFF800000
-
-
-def double_to_bits64(value):
-    """IEEE-754 double bit pattern of a Python float; a NaN is always the canonical one."""
-    if value != value:
-        return 0x7FF8000000000000
-    return _struct.unpack('<Q', _struct.pack('<d', value))[0]
-
 
 def _resolve_address_operand(target, symbol_table):
     """Resolves 'label', 'label+N', 'label-N' or an absolute integer address. Returns int or None."""
     target = target.strip()
-    m = _re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
+    m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
     if m and m.group(1) in symbol_table:
         addr = symbol_table[m.group(1)]
         if m.group(2):
@@ -465,8 +400,8 @@ def _resolve_address_operand(target, symbol_table):
         return None
 
 
-_ADDRESS_OPERAND = _re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
-_LABEL_EXPRESSION = _re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
+_ADDRESS_OPERAND = re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
+_LABEL_EXPRESSION = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
 
 
 def _split_address(text):
@@ -600,7 +535,7 @@ def _handler_key(name):
     return "_expand_" + name.replace(".", "_")
 
 
-_PSEUDO_ENTRIES = [e for e in _ISA_INSTRUCTIONS if e["kind"] == "pseudo"]
+_PSEUDO_ENTRIES = [e for e in INSTRUCTIONS if e["kind"] == "pseudo"]
 # Pseudo-instruction name -> handler key; the assembler tries these before the base instructions
 PSEUDO_INSTRUCTIONS = {e["name"]: _handler_key(e["name"]) for e in _PSEUDO_ENTRIES}
 PSEUDO_HANDLERS = {_handler_key(e["name"]): _EXPANDERS[e["expander"]](e["name"]) for e in _PSEUDO_ENTRIES}
@@ -608,66 +543,3 @@ PSEUDO_HANDLERS = {_handler_key(e["name"]): _EXPANDERS[e["expander"]](e["name"])
 # (e.g. a forward-referenced label). Pass 1 is iterated until label addresses are stable.
 PSEUDO_SIZE_ESTIMATE = {_handler_key(e["name"]): e["size_estimate"]
                         for e in _PSEUDO_ENTRIES if e["size_estimate"] is not None}
-
-
-# --- Opcode tables of earlier versions -----------------------------------------------------------
-# Derived from the instruction table so that code importing them keeps working. Nothing in the
-# backend uses them; read backend/isa/mips32/_table.py instead.
-from backend.isa import codec as _codec  # noqa: E402
-from backend.isa.mips32._table import FORMATS as _FORMATS, OPERAND_TYPES as _OPERAND_TYPES  # noqa: E402
-
-
-def _field(entry, name):
-    return _codec.extract(entry["base"], _FORMATS[entry["format"]]["fields"][name])
-
-
-def _real(*formats):
-    return [e for e in _ISA_INSTRUCTIONS if e["kind"] == "real" and e["format"] in formats]
-
-
-def _operand_fields(entry):
-    """Operand order as the old tables wrote it: the field, or 'label' for a branch target."""
-    return [("label" if _OPERAND_TYPES[t]["kind"] == "pcrel" else f) for _, t, f in entry["operands"]]
-
-
-_SPECIAL = [e for e in _real("R", "CODE") if _field(e, "op") == 0]
-_SPECIAL2 = [e for e in _real("R") if _field(e, "op") != 0]
-R_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _SPECIAL}
-R_TYPE_FUNCT = {e["name"]: _field(e, "funct") for e in _SPECIAL}
-I_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _real("I", "REGIMM")}
-I_TYPE_OPCODE = {e["name"]: _field(e, "op") for e in _real("I", "REGIMM")}
-J_TYPE_FORMATS = {e["name"]: _operand_fields(e) for e in _real("J")}
-J_TYPE_OPCODE = {e["name"]: _field(e, "op") for e in _real("J")}
-OPCODE_MAP_REV = {0x0: "R-type", 0x1: "REGIMM", **{_field(e, "op"): e["name"] for e in _real("I", "J")}}
-FUNCT_MAP_REV = {v: k for k, v in R_TYPE_FUNCT.items()}
-REGIMM_RT_MAP_REV = {_field(e, "rt"): e["name"] for e in _real("REGIMM")}
-SPECIAL2_OPCODE = _field(_SPECIAL2[0], "op")
-SPECIAL2_FUNCT = {e["name"]: _field(e, "funct") for e in _SPECIAL2}
-SPECIAL2_FORMATS = {e["name"]: _operand_fields(e) for e in _SPECIAL2}
-SPECIAL2_FUNCT_REV = {v: k for k, v in SPECIAL2_FUNCT.items()}
-FP_MEM_OPCODE = {e["name"]: _field(e, "op") for e in _real("FMEM")}
-FP_MEM_DOUBLE = {e["name"] for e in _real("FMEM") if e["operands"][0][1] == "fprd"}
-FP_MEM_OPCODE_REV = {v: k for k, v in FP_MEM_OPCODE.items()}
-COP1_OPCODE = _field(_real("FR")[0], "op")
-COP1_FMT = {e["name"].rsplit(".", 1)[1]: _field(e, "fmt") for e in _real("FR")}
-COP1_RS_MF, COP1_RS_MT = (_field(_ISA_INSTRUCTIONS[_ISA_REAL[n]], "fmt") for n in ("mfc1", "mtc1"))
-COP1_RS_BC = _field(_ISA_INSTRUCTIONS[_ISA_REAL["bc1t"]], "fmt")
-
-
-def _cop1_entry(e):
-    ops = [name for name, _, _ in e["operands"]]
-    double = {name for name, t, _ in e["operands"] if t == "fprd"}
-    if e["format"] == "FR":
-        return {"kind": "compare" if e["leading"] else "arith", "fmt": _field(e, "fmt"), "funct": _field(e, "funct"),
-                "ops": ops, "double": double}
-    if e["format"] == "FMOVE":
-        return {"kind": "move", "rs": _field(e, "fmt"), "ops": ops, "double": double}
-    return {"kind": "branch", "tf": _field(e, "tf"), "ops": ops, "double": double}
-
-
-# name -> {"kind", "fmt", "funct", "ops": operand list, "double": operand names holding doubles}
-COP1_INSTRUCTIONS = {e["name"]: _cop1_entry(e) for e in _real("FR", "FMOVE", "FBRANCH")}
-COP1_REV = {(_field(e, "fmt"), _field(e, "funct")): e["name"] for e in _real("FR")}
-COP0_OPCODE = _field(_real("COP0")[0], "op")
-COP0_INSTRUCTIONS = {e["name"]: (None if e["word"] is not None else _field(e, "rs")) for e in _real("COP0")}
-ERET_WORD = _ISA_INSTRUCTIONS[_ISA_REAL["eret"]]["word"]

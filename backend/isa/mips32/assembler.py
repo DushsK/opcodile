@@ -1,15 +1,15 @@
-# backend/mips_assembler.py
-import re
-import logging
+"""The two-pass assembler: MIPS32 assembly text to machine words, the data segment and an address map."""
 import codecs # Import codecs module for unescaping
-# Use absolute imports relative to backend package
-from backend.mips_consts import (
+import logging
+import re
+import struct
+
+from backend.isa import codec
+from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
+from backend.isa.mips32.dialect import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
     DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, parse_int, split_operands, address_value,
 )
-from backend.isa import codec
-from backend.isa.mips32._table import FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
-import struct
 
 # jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names
 _PARSE_EVERY_OPERAND = {"jalr"}
@@ -55,8 +55,8 @@ class MipsAssembler:
         self.symbol_table = {}
         self.data_segment = bytearray() # Store data segment contents
         self.current_address = 0
-        self.base_text_address = 0x00400000
-        self.base_data_address = 0x10010000
+        self.base_text_address = ENVIRONMENT["start"]["text"]
+        self.base_data_address = ENVIRONMENT["start"]["data"]
         self.parsed_lines = [] # Store detailed parsed info from first pass
         self.machine_code = [] # Stores generated integer machine code words
         self.errors = []
@@ -274,7 +274,9 @@ class MipsAssembler:
             # String directives take a list of quoted strings, with escape sequences
             if directive in ['.asciiz', '.ascii']:
                  args = self._parse_string_list(args_str, directive, line_num, original_line)
-            elif args_str: # For other directives like .word, .byte, .space, .globl
+            elif directive == '.globl':
+                args = args_str.replace(',', ' ').split()
+            elif args_str: # For other directives like .word, .byte, .space
                 args = split_operands(args_str)
 
             # Validate directive name
@@ -777,7 +779,7 @@ class MipsAssembler:
         self.errors = []
         self.in_data_segment = False
         
-        from backend.mips_preprocessor import MipsPreprocessor
+        from backend.isa.mips32.preprocessor import MipsPreprocessor
         preprocessor = MipsPreprocessor()
         
         if isinstance(payload, str):

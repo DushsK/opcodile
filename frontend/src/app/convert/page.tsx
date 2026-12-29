@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
-import { bin, hex, TEXT_BASE, u32 } from '@/lib/format';
+import { bin, hex, u32 } from '@/lib/format';
 import { EngineError } from '@/lib/engine';
-import { decode } from '@/lib/mips';
-import { engine, isStuckOn, setStuckOn, useStudio } from '@/lib/store';
+import { statement, uncommented } from '@/isa/derive';
+import { engine, isStuckOn, setStuckOn, useIsa, useStudio } from '@/lib/store';
 import BitDecoder from '@/components/code/BitDecoder';
 import Page from '@/components/shell/Page';
 import Segmented from '@/components/ui/Segmented';
@@ -21,6 +21,7 @@ function download(name: string, text: string) {
 }
 
 export default function ConvertPage() {
+  const { decode, language, sampleWords, environment: { start: { text: first } } } = useIsa();
   const storeSource = useStudio((s) => s.source);
   const fileName = useStudio((s) => s.fileName);
   const [dir, setDir] = useState<'asm' | 'dis'>('asm');
@@ -32,7 +33,7 @@ export default function ConvertPage() {
   const [format, setFormat] = useState<Fmt>('hex');
   const [sel, setSel] = useState(0);
   const text = useRef<HTMLTextAreaElement>(null);
-  const [hexIn, setHexIn] = useState('0x23BDFFF8\n0xAFBF0004\n0xAFA40000\n0x28880002\n0x11000003');
+  const [hexIn, setHexIn] = useState(sampleWords);
   const [disOut, setDisOut] = useState<{ word: number; text: string }[]>([]);
   // A text the simulator could not answer for is sent again when the simulator is back
   const ready = useStudio((s) => s.engineStatus.phase === 'ready');
@@ -82,10 +83,10 @@ export default function ConvertPage() {
       const lines = r.assembly_code.split('\n');
       setDisOut(words.map((w, i) => ({ word: w, text: lines[i] })));
     }).catch(() => { /* client decoding already shown */ });
-  }, [parsedHex, dir]);
+  }, [parsedHex, dir, decode]);
 
   const words = dir === 'asm' ? (result?.machine_code ?? []).map((m) => u32(parseInt(m.hex, 16))) : disOut.map((d) => d.word);
-  const lineOf = (i: number) => (result ? result.address_map[String(TEXT_BASE + i * 4)] : undefined);
+  const lineOf = (i: number) => (result ? result.address_map[String(first + i * 4)] : undefined);
   const srcLines = src.split('\n');
   const show = (w: number) => (format === 'hex' ? hex(w) : format === 'bin' ? bin(w) : String(w));
   const selected = words[sel] !== undefined ? decode(words[sel]) : null;
@@ -159,16 +160,16 @@ export default function ConvertPage() {
                   <tbody>
                     {words.map((w, i) => {
                       const line = lineOf(i);
-                      const from = line ? srcLines[line - 1]?.split('#')[0].trim() : '';
+                      const from = line ? uncommented(srcLines[line - 1] ?? '', language) : '';
                       const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
-                      const pseudo = dir === 'asm' && from && from.replace(/^[A-Za-z_][\w.]*:\s*/, '').split(/\s+/)[0] !== decode(w).mnemonic;
+                      const pseudo = dir === 'asm' && from && statement(from, language).split(/\s+/)[0] !== decode(w).mnemonic;
                       return (
                         <tr key={i} onClick={() => setSel(i)}
                           className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>
                           <td className="relative py-1.5 pl-3 pr-4 mono text-ink-3 whitespace-nowrap align-top">
                             {/* One choice among the words, for the keyboard and screen readers */}
                             <input type="radio" name="word" checked={sel === i} onChange={() => setSel(i)} aria-label={`Read the bits of ${asmText}`} className="sr-only scroll-mt-10 scroll-mb-4" />
-                            {hex(TEXT_BASE + i * 4)}
+                            {hex(first + i * 4)}
                           </td>
                           <td className="py-1.5 pr-4 mono align-top">{dir === 'asm' ? show(w) : asmText}</td>
                           <td className="py-1.5 pr-3 align-top">
@@ -186,7 +187,7 @@ export default function ConvertPage() {
 
         {selected && (
           <section aria-label="Bit fields of the selected word" className="border-t border-rule pt-6">
-            <BitDecoder d={selected} address={TEXT_BASE + sel * 4} />
+            <BitDecoder d={selected} address={first + sel * 4} />
           </section>
         )}
       </div>

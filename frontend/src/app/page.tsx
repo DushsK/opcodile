@@ -3,10 +3,9 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import NextInstruction from '@/components/code/NextInstruction';
-import DatapathFigure from '@/components/figure/DatapathFigure';
 import Inspector from '@/components/inspector/Inspector';
 import Page from '@/components/shell/Page';
-import { useStudio } from '@/lib/store';
+import { useIsa, useStudio } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
 const CodeEditor = dynamic(() => import('@/components/code/CodeEditor'), { ssr: false, loading: () => <div className="h-full bg-sheet" /> });
@@ -27,6 +26,7 @@ function Problems() {
 }
 
 export default function CodePage() {
+  const DatapathFigure = useIsa().figure.Component;
   const { decoded, act, ended, changeTick } = useMachine();
   return (
     // Phones read top to bottom: what happens next, the code, then the machine state.
@@ -40,7 +40,8 @@ export default function CodePage() {
         </div>
       </div>
       <section aria-label="Editor" className="flex flex-col min-w-0 min-h-[60vh] lg:min-h-0 border-b lg:border-b-0 lg:border-r border-rule bg-sheet lg:col-start-1 lg:row-start-1 lg:row-span-2">
-        <div className="flex-1 min-h-0"><CodeEditor /></div>
+        {/* Not the whole of a short window: over the editor, the wheel and a finger scroll the program, not the page */}
+        <div className="flex-1 min-h-0 short:flex-none short:h-[50vh]"><CodeEditor /></div>
         <Problems />
         <p className="px-4 py-2 border-t border-rule text-[12px] text-ink-3 bg-paper">
           Click a line number to set a breakpoint (F9). F5 runs or continues, F10 steps, Shift+F10 steps back. Ctrl+M (Mac: Ctrl+Shift+M) lets Tab leave the editor.

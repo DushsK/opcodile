@@ -8,11 +8,13 @@ import time
 
 import pytest
 
-from backend import mips_simulator, timing_model
-from backend.mips_assembler import MipsAssembler
-from backend.mips_disassembler import MipsDisassembler
-from backend.mips_simulator import LoadError, MipsSimulator, TEXT_START, DATA_START
-from backend.mips_consts import float_to_bits32, double_to_bits64
+from backend import machine as run_loop, timing_model
+from backend.isa.base import LoadError
+from backend.isa.mips32 import MODULE, machine
+from backend.isa.mips32.assembler import MipsAssembler
+from backend.isa.mips32.disassembler import MipsDisassembler
+from backend.isa.mips32.machine import MipsSimulator, TEXT_START, DATA_START
+from backend.isa.mips32.fpu import float_to_bits32, double_to_bits64
 from backend.timing_model import ConfigError, default_config
 
 
@@ -1011,7 +1013,7 @@ loop: la $a0, text
 
 
 def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
-    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 200)
+    monkeypatch.setattr(run_loop, "CONSOLE_LIMIT", 200)
     sim = build(PRINTS_A_LOT)
     snapshots, printed = [sim.get_state()], ""
     while sim.state not in ("finished", "error"):
@@ -1028,7 +1030,7 @@ def test_the_console_keeps_the_end_of_a_long_output(monkeypatch):
 
 
 def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
-    monkeypatch.setattr(mips_simulator, "CONSOLE_LIMIT", 10)
+    monkeypatch.setattr(run_loop, "CONSOLE_LIMIT", 10)
     sim = build(PRINTS_A_LOT)
     states = [sim.step() for _ in range(5)]
     assert (states[-1]["output"], states[-1]["output_dropped"]) == ("bcdefghi\n", 11)
@@ -1037,13 +1039,14 @@ def test_one_text_longer_than_the_console_leaves_its_end(monkeypatch):
 
 
 def test_caches_of_decoded_words_are_bounded(monkeypatch):
-    for module, cache in ((mips_simulator, mips_simulator._SEMANTIC_CACHE), (timing_model, timing_model._ANALYZE_CACHE)):
+    caches = machine._SEMANTIC_CACHE, timing_model.decoder(MODULE).cache
+    for module, cache in zip((machine, timing_model), caches):
         monkeypatch.setattr(module, "CACHE_LIMIT", 8)
         cache.clear()
     sim = build("\n".join(f"addiu $t0, $t0, {n}" for n in range(50)))
     state = sim.run()
     assert state["registers"][8] == sum(range(50))
-    assert 0 < len(mips_simulator._SEMANTIC_CACHE) <= 8 and 0 < len(timing_model._ANALYZE_CACHE) <= 8
+    assert all(0 < len(cache) <= 8 for cache in caches)
 
 
 def test_config_change_replays_trace_and_keeps_undo_consistent():
@@ -1067,15 +1070,22 @@ def test_config_validation():
     sim = MipsSimulator()
     for bad in ({"l1d": {"size": 3000}}, {"l1d": {"assoc": 3}}, {"l1i": {"block": 2}},
                 {"predictor": "oracle"}, {"forwarding": "yes"}, {"bogus": 1},
-                {"l1i": {"write_policy": "write-back"}}, {"l1d": {"block": 8192}}):
+                {"l1i": {"write_policy": "write-back"}}, {"l1d": {"block": 8192}},
+                {"branch_stage": "WB"}, {"branch_stage": None}, {"ex_cycles": 4}, {"ex_cycles": {"add": 2}},
+                {"ex_cycles": {"divide": 0}}, {"ex_cycles": {"divide": 101}}, {"ex_cycles": {"multiply": True}},
+                {"l1d": {"replacement": "LRU"}}, {"l1i": {"miss_penalty": -1}}, {"l1d": {"miss_penalty": 1001}},
+                {"l1d": {"miss_penalty": 2.5}}, {"l1d": None}, {"predictor": []}, [], None):
         with pytest.raises(ConfigError):
             sim.apply_config(bad)
     assert sim.config == default_config()
+    sim.apply_config({"ex_cycles": {"divide": 35}, "l1d": {"miss_penalty": 1000, "replacement": "fifo"}})
+    assert sim.config["ex_cycles"] == {"multiply": 1, "divide": 35}
+    assert sim.config["l1d"]["size"] == 4096 and sim.config["l1i"]["miss_penalty"] == 0
 
 
 # --------------------------------------------------------------------------- state JSON contract
 
-TOP_KEYS = {"pc", "registers", "hi", "lo", "state", "error", "exit_code", "output", "input_needed",
+TOP_KEYS = {"isa", "pc", "registers", "hi", "lo", "state", "error", "exit_code", "output", "input_needed",
             "memory_view", "steps", "history_depth", "input_kind", "last_change", "cp0", "fpu",
             "pipeline", "stats", "cache", "config"}
 CACHE_STAT_KEYS = {"accesses", "hits", "misses", "evictions", "read_hits", "read_misses",
@@ -1084,6 +1094,7 @@ CACHE_STAT_KEYS = {"accesses", "hits", "misses", "evictions", "read_hits", "read
 
 def check_contract(state):
     assert TOP_KEYS <= set(state)
+    assert state["isa"] == "mips32"
     json.dumps(state)
     assert set(state["last_change"]) == {"pc_from", "registers", "old_registers", "fpu", "hi", "lo", "memory"}
     assert set(state["cp0"]) == {"status", "cause", "epc", "badvaddr", "count", "compare"}
@@ -1119,9 +1130,10 @@ def check_contract(state):
         if cache["last"] is not None:
             assert set(cache["last"]) == {"addr", "kind", "hit", "set", "tag", "offset", "evicted"}
     cfg = state["config"]
-    assert set(cfg) == {"forwarding", "predictor", "l1d", "l1i"}
-    assert set(cfg["l1d"]) == {"size", "block", "assoc", "write_policy"}
-    assert set(cfg["l1i"]) == {"size", "block", "assoc"}
+    assert set(cfg) == {"forwarding", "predictor", "branch_stage", "ex_cycles", "l1d", "l1i"}
+    assert set(cfg["ex_cycles"]) == {"multiply", "divide"}
+    assert set(cfg["l1i"]) == {"size", "block", "assoc", "replacement", "miss_penalty"}
+    assert set(cfg["l1d"]) == set(cfg["l1i"]) | {"write_policy"}
 
 
 def test_state_contract_before_load():
@@ -1320,6 +1332,18 @@ def test_memory_window_endpoint(client):
     assert len(client.get("/api/simulate/memory?addr=0&words=256").get_json()["words"]) == 256
     for query in ("addr=zz&words=4", "addr=0&words=0", "addr=0&words=257", "addr=-4&words=1", "words=4"):
         assert client.get(f"/api/simulate/memory?{query}").status_code == 400
+
+
+def test_pipeline_endpoint(client):
+    assert client.get("/api/simulate/pipeline?cycle=1").status_code == 400
+    load_via_api(client, LOOP3)
+    shown = client.post("/api/simulate/step", json={"count": 3}).get_json()["pipeline"]
+    assert client.get(f"/api/simulate/pipeline?cycle={shown['cycle']}").get_json() == shown
+    first = client.get("/api/simulate/pipeline?cycle=1")
+    assert first.status_code == 200 and first.get_json()["stages"]["IF"]["pc"] == TEXT_START
+    for query in ("", "?cycle=", "?cycle=x", "?cycle=0", "?cycle=99"):
+        resp = client.get(f"/api/simulate/pipeline{query}")
+        assert resp.status_code == 400 and "cycle" in resp.get_json()["error"].lower()
 
 
 def test_run_endpoint_streams_throttled_updates_and_final_state(client):

@@ -56,3 +56,14 @@ test('Convert gives the targets of branches in the listing a label', async ({ pa
     '0x0040000C', 'jal 0x00500000', '0x0C140000',
   ]);
 });
+
+test('Enter ends the line while the editor offers words', async ({ page }) => {
+  await open(page, '/?example=factorial');
+  await page.locator('.monaco-editor .view-lines').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('    sysc'); // not the whole word: the editor does not offer the one that is there when it asks
+  await expect(page.locator('.suggest-widget.visible')).toBeVisible();
+  await page.keyboard.type('all');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('mips-studio.source.v1')!).source)).toMatch(/\n {4}syscall\n *$/);
+});

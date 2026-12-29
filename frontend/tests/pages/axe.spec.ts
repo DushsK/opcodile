@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { draft, expect, open, PAGES, test } from './test';
+import { draft, expect, open, PAGES, scroll, test } from './test';
 
 /** Desktop, tablet and phone. */
 const WIDTHS = [1440, 820, 390];
@@ -12,6 +12,12 @@ async function violations(page: Page, where: string) {
   return violations.flatMap((v) => v.nodes.map((n) => `${where}: ${v.id}: ${n.target.join(' ')}: ${n.any[0]?.message ?? v.help}`));
 }
 
+/** Changes the width of the window and waits until the page has followed: it measures what became too wide, and draws again. */
+async function resize(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done)))));
+}
+
 for (const theme of ['light', 'dark']) {
   for (const path of Object.keys(PAGES)) {
     test(`axe finds nothing on ${path}, ${theme}`, async ({ page }) => {
@@ -19,7 +25,7 @@ for (const theme of ['light', 'dark']) {
       for (const program of ['', FACTORIAL]) {
         await open(page, `${path}${program}${program ? '&' : '?'}theme=${theme}`);
         for (const width of WIDTHS) {
-          await page.setViewportSize({ width, height: 900 });
+          await resize(page, width);
           found.push(...await violations(page, `${program ? 'at step 22' : 'at the start'}, ${width}px`));
         }
       }
@@ -52,6 +58,23 @@ for (const theme of ['light', 'dark']) {
     await page.getByRole('textbox').fill('0x24020004\n0x0000000c\nnot a word');
     await expect(page.getByRole('radio', { name: /^Read the bits of/ }).first()).toBeVisible();
     found.push(...await violations(page, 'Convert, words to assembly'));
+    expect(found).toEqual([]);
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`axe finds nothing in the editor's box to find and replace, ${theme}`, async ({ page }) => {
+    await draft(page, '.text\nzero: move $t0, $zero # zero\n');
+    await open(page, `/?theme=${theme}`);
+    await page.locator('.monaco-editor .view-lines').click();
+    await page.keyboard.press('Control+H');
+    await page.locator('.find-widget .find-part textarea').fill('zero');
+    await expect(page.locator('.monaco-editor :is(.findMatchInline, .currentFindMatchInline)')).toHaveCount(3); // a label, a register, a comment
+    const found: string[] = [];
+    for (const width of [1440, 360]) {
+      await resize(page, width);
+      found.push(...await violations(page, `${width}px`));
+    }
     expect(found).toEqual([]);
   });
 }
@@ -89,13 +112,11 @@ loop: la $a0, row
   const output = page.getByRole('log', { name: 'Program output' });
   const found = await violations(page, 'long output');
   await output.focus();
-  await page.keyboard.press('Home');
-  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBe(0);
-  await page.keyboard.press('End');
-  await expect.poll(() => output.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
+  expect(await scroll(output, 'Home')).toBe(0);
+  expect(await scroll(output, 'End')).toBeGreaterThan(500);
 
   await draft(page, '.text\n' + Array.from({ length: 12 }, (_, i) => `nonsense${i} $t0, $t1\n`).join(''));
-  await page.goto('/');
+  await open(page, '/');
   await page.keyboard.press('F10');
   const errors = page.getByRole('region', { name: 'Assembly errors' });
   await expect(errors.getByRole('listitem')).toHaveCount(12);

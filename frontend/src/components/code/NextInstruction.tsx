@@ -1,14 +1,15 @@
 'use client';
 
 import { hex } from '@/lib/format';
-import { formatName, rtl } from '@/lib/mips';
+import { statement } from '@/isa/derive';
+import { useIsa } from '@/lib/store';
 import { useMachine } from '@/lib/useMachine';
 
 /** The instruction at the PC, or the one that stopped the program, set at display size: hierarchy by scale. */
 export default function NextInstruction() {
+  const { formatName, rtl, language } = useIsa();
   const { decoded, pc, pcLine, sourceLines, sim, ended } = useMachine();
-  const srcText = pcLine ? sourceLines[pcLine - 1]?.split('#')[0].trim() : null;
-  const asWritten = srcText && srcText.replace(/^\s*[A-Za-z_][\w.]*:\s*/, '');
+  const asWritten = pcLine ? statement(sourceLines[pcLine - 1] ?? '', language) : null;
   const expanded = decoded && asWritten && asWritten.split(/\s+/)[0] !== decoded.mnemonic;
   const stopped = ended && sim?.state === 'error';
 
@@ -25,7 +26,7 @@ export default function NextInstruction() {
     sub = `The program ran ${sim?.steps ?? 'all its'} instructions. Step back to revisit any of them, or reset to run again.`;
   } else {
     heading = 'No program loaded';
-    sub = 'Write MIPS in the editor or pick an example, then press Step or Run.';
+    sub = `Write ${language.name} in the editor or pick an example, then press Step or Run.`;
   }
 
   return (

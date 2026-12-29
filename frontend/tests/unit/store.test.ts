@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { EXAMPLES } from '@/lib/examples';
+import { isaOf } from '@/isa';
+import { EXAMPLES } from '@/isa/mips32/examples';
 import type { AssembleResult } from '@/lib/types';
 import { FakeEngine, machine } from './fake-engine';
 
@@ -278,6 +279,15 @@ describe('stepping', () => {
     expect(app()).toMatchObject({ busy: false, notice: null, sim: { state: 'running' } });
   });
 
+  it('takes a state without an instruction set for MIPS32, and none of one it does not know', async () => {
+    const { app, engine } = await openWith(THREE);
+    await app().step();
+    expect(app()).toMatchObject({ isa: 'mips32', sim: { steps: 1 }, notice: null });
+    engine.step.mockResolvedValueOnce(machine({ isa: 'z80', state: 'paused', steps: 2 }));
+    await app().step();
+    expect(app()).toMatchObject({ isa: 'mips32', busy: false, sim: { steps: 1 }, notice: { kind: 'error', text: 'This page does not know the instruction set "z80".' } });
+  });
+
   it('shows why the simulator refused', async () => {
     const { app, engine, EngineError } = await openWith(THREE);
     engine.step.mockRejectedValueOnce(new EngineError('refused', 'Not now'));
@@ -419,6 +429,25 @@ describe('the configuration', () => {
     expect(app().sim).not.toHaveProperty('message');
   });
 
+  it('goes to the simulator as the part that changed, and is saved whole', async () => {
+    const { app, engine } = await openWith(THREE);
+    const l1d = { size: 4096, block: 16, assoc: 2, write_policy: 'write-back', replacement: 'lru', miss_penalty: 20 };
+    engine.setConfig.mockResolvedValueOnce(machine({ config: { l1d } as never }));
+    await app().setConfig({ l1d: { miss_penalty: 20 } });
+    expect(engine.setConfig).toHaveBeenLastCalledWith({ l1d: { miss_penalty: 20 } });
+    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ l1d });
+  });
+
+  it('stays as it was when the simulator refuses a value', async () => {
+    const { app, engine, EngineError } = await openWith(THREE);
+    engine.current = machine({ config: { ex_cycles: { multiply: 4, divide: 10 } } as never });
+    await app().setConfig({});
+    engine.setConfig.mockRejectedValueOnce(new EngineError('refused', 'between 1 and 100'));
+    await app().setConfig({ ex_cycles: { multiply: 0 } });
+    expect(app()).toMatchObject({ notice: { kind: 'error', text: 'between 1 and 100' }, sim: { config: { ex_cycles: { multiply: 4, divide: 10 } } } });
+    expect(JSON.parse(storage.get(CONFIG)!)).toEqual({ ex_cycles: { multiply: 4, divide: 10 } });
+  });
+
   it('says that it is being applied only when that takes long', async () => {
     const { app, engine } = await openWith(THREE);
     vi.useFakeTimers();
@@ -536,6 +565,15 @@ describe('links', () => {
     slow.resolve({ ...engine.current, steps: 6, state: 'paused' });
     await done;
     expect(app()).toMatchObject({ busy: false, inspector: 'registers', loadedFor: EXAMPLES[2].source, sim: { steps: 0, state: 'loaded' } });
+  });
+
+  it('opens the tab it names, also one that only this instruction set has', async () => {
+    for (const tab of ['registers', 'stack', 'memory', 'console', 'fpu', 'cp0']) { // ids that are in links
+      const { app, TABS } = await open({ search: `?example=${example.id}&tab=${tab}` });
+      expect(app().inspector).toBe(tab);
+      const ids = [...TABS, ...isaOf(app().isa).panels].map((t) => t.id);
+      expect(ids.filter((id) => id === tab)).toHaveLength(1);
+    }
   });
 
   it('go no further than 5,000 steps, and ignore steps, tabs and examples that make no sense', async () => {

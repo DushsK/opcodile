@@ -1,7 +1,7 @@
 # backend/tests/test_assembler.py
 import pytest
 # Import relative to the project root, assuming pytest runs from there
-from backend.mips_assembler import MipsAssembler
+from backend.isa.mips32.assembler import MipsAssembler
 
 @pytest.fixture
 def assembler():
@@ -507,6 +507,14 @@ def test_entry_point_is_a_global_main(assembler):
     result = assembler.assemble(".text\n.globl main\nhelper: jr $ra\nmain: jal helper\nli $v0, 10\nsyscall\n")
     assert not result["errors"], result["errors"]
     assert result["entry_point"] == 0x00400004
+
+
+@pytest.mark.parametrize("names", ["x y main", "x, y, main", "x, y\tmain"])
+def test_globl_declares_each_name(assembler, names):
+    result = assembler.assemble(f".globl {names}\n.text\nx: nop\ny: nop\nmain: nop\n")
+    assert not result["errors"], result["errors"]
+    assert assembler.global_symbols == {"x", "y", "main"}
+    assert result["entry_point"] == 0x00400008
 
 
 @pytest.mark.parametrize("code", [

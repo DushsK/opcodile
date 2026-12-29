@@ -2,13 +2,14 @@ import re
 import logging
 
 from backend.isa.mips32._table import INSTRUCTIONS
-from backend.isa.mips32.dialect import split_operands
+from backend.isa.mips32.dialect import NAME, is_name, split_arguments
 
 logger = logging.getLogger(__name__)
 
-_EQV_RE = re.compile(r'^\s*(?:[A-Za-z_]\w*\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
+_EQV_RE = re.compile(rf'^\s*(?:{NAME}\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
 _EQV_OPERANDS_RE = re.compile(r'^([^\s,]+)\s*,?\s*(.*)$')
-_EQV_NAME_RE = re.compile(r'[A-Za-z_]\w*')
+_LABEL_RE = re.compile(rf'^\s*({NAME})\s*:\s*(.*)')
+_NAME_RE = re.compile(NAME)
 _MNEMONICS = {entry["name"] for entry in INSTRUCTIONS}
 _MAX_EQV_ROUNDS = 32
 # Far more than a program needs. Names that stand for others twice, or a macro that calls itself twice, grow without end
@@ -21,8 +22,8 @@ class _ExpansionError(Exception):
 
 
 def _identifiers(line):
-    """(start, end) of each identifier in line that is not part of a register ($t0), a directive
-    (.word), a macro parameter (%arg), a number (0x1f), a quoted string or character, or a comment."""
+    """(start, end) of each identifier in line, registers ($t0) and directives (.word) included, that is not
+    part of a macro parameter (%arg), a number (0x1f), a quoted string or character, or a comment."""
     spans, quote, escaped, i, n = [], None, False, 0, len(line)
     while i < n:
         ch = line[i]
@@ -36,12 +37,9 @@ def _identifiers(line):
             i += 1
         elif ch == '#':
             break
-        elif (ch.isalpha() or ch == '_') and not (i and (line[i - 1].isalnum() or line[i - 1] in '_$.%')):
-            j = i + 1
-            while j < n and (line[j].isalnum() or line[j] == '_'):
-                j += 1
-            spans.append((i, j))
-            i = j
+        elif not (i and (line[i - 1].isalnum() or line[i - 1] in '_$.%')) and (m := _NAME_RE.match(line, i)):
+            spans.append(m.span())
+            i = m.end()
         else:
             i += 1
     return spans
@@ -100,8 +98,8 @@ class MipsPreprocessor:
         if name.lower() in _MNEMONICS:
             self._add_error(f"'{name}' is an instruction, so it cannot be a name in .eqv", line_obj)
             return
-        if not _EQV_NAME_RE.fullmatch(name):
-            self._add_error(f"'{name}' cannot be a name in .eqv: use letters, digits and _", line_obj)
+        if not is_name(name):
+            self._add_error(f"'{name}' cannot be a name in .eqv: use letters, digits, _, . and $, and no register or directive", line_obj)
             return
         if any(value[s:e] == name for s, e in _identifiers(value)):
             self._add_error(f"Cannot substitute {name} for itself in .eqv directive", line_obj)
@@ -212,11 +210,11 @@ class MipsPreprocessor:
                 continue
                 
             code = _strip_comment(line)
-            label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', code)
+            label_match = _LABEL_RE.match(code)
             prefix = ""
             
             if label_match:
-                prefix = line[:line.find(label_match.group(1)) + len(label_match.group(1)) + 1] # "label:"
+                prefix = label_match.group(1) + ":"
                 remainder = label_match.group(2).strip()
             else:
                 remainder = code.strip()
@@ -235,7 +233,7 @@ class MipsPreprocessor:
                 macro_name = macro_name[1:]
             
             if macro_name in self.macros:
-                call_args = split_operands(args_str)
+                call_args = split_arguments(args_str)
                 macro_def = self.macros[macro_name]
                 
                 if len(call_args) != len(macro_def["args"]):

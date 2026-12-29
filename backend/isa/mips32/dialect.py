@@ -332,6 +332,14 @@ DIRECTIVES = {
 }
 
 
+# Words that cannot name a label
+_RESERVED = REGISTER_MAP.keys() | FP_REGISTER_MAP.keys() | DIRECTIVES
+
+
+def is_register(text):
+    return text.lower() in REGISTER_MAP or text.lower() in FP_REGISTER_MAP
+
+
 # --- Numbers, operands and addresses ---
 _CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
 
@@ -363,8 +371,18 @@ def parse_int(text):
     return int(sign + digits, base)
 
 
-def split_operands(text):
-    """Splits on commas that are not inside a quoted character or string, so ',' stays one operand."""
+# A name of a label or of .eqv: letters (of any alphabet), digits, _ . and $, not starting with a digit
+NAME = r"(?:[^\W\d]|\$|\.(?!\d))[\w.$]*"
+_NAME_AND_SIGN = re.compile(rf"({NAME})\s*[+-]?")
+
+
+def is_name(text):
+    """Whether text can name a label or an .eqv: a register or a directive cannot."""
+    return bool(re.fullmatch(NAME, text)) and text.lower() not in _RESERVED
+
+
+def split_arguments(text):
+    """Splits on commas that are not inside a quoted character or string: the arguments of a %macro call."""
     parts, current, quote, escaped = [], [], None, False
     for ch in text:
         if quote:
@@ -384,24 +402,46 @@ def split_operands(text):
     return [p.strip() for p in parts if p.strip()]
 
 
-def _resolve_address_operand(target, symbol_table):
-    """Resolves 'label', 'label+N', 'label-N' or an absolute integer address. Returns int or None."""
-    target = target.strip()
-    m = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:([+-])\s*(0x[0-9a-fA-F]+|[0-9]+))?$', target)
-    if m and m.group(1) in symbol_table:
-        addr = symbol_table[m.group(1)]
-        if m.group(2):
-            off = parse_int(m.group(3))
-            addr = addr + off if m.group(2) == '+' else addr - off
-        return addr & 0xFFFFFFFF
-    try:
-        return parse_int(target) & 0xFFFFFFFF
-    except ValueError:
-        return None
+def split_operands(text):
+    """The operands of an instruction or a directive. A space separates them like a comma, as in MARS, except
+    inside quotes and parentheses, around the sign of label + 4, around the colon of 0 : 10, and before a
+    parenthesis that belongs to an offset: 4 ($sp) is one operand, $t0 ($sp) are two."""
+    return [operand for part in split_arguments(text) for operand in _split_at_spaces(part)]
+
+
+def _split_at_spaces(text):
+    operands, start, quote, escaped, depth = [], 0, None, False, 0
+    for i, ch in enumerate(text):
+        if quote:
+            if escaped: escaped = False
+            elif ch == '\\': escaped = True
+            elif ch == quote: quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth -= 1
+        elif ch.isspace() and depth <= 0:
+            before, after = text[start:i].strip(), text[i:].lstrip()[0]        # text ends in no space
+            if before and not _joined(before, after):
+                operands.append(before)
+                start = i
+    return operands + [text[start:].strip()]
+
+
+def _joined(before, after):
+    """Whether what stands before a space and the character after it are parts of one operand."""
+    if before[-1] == ':' or after == ':':
+        return True
+    if after == '(':
+        return not is_register(before)
+    m = _NAME_AND_SIGN.fullmatch(before)
+    return bool(m) and is_name(m.group(1)) and (before[-1] in '+-' or after in '+-')
 
 
 _ADDRESS_OPERAND = re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
-_LABEL_EXPRESSION = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*(?:[+-]\s*(?:0x[0-9a-fA-F]+|[0-9]+))?$')
+_LABEL_EXPRESSION = re.compile(rf"({NAME})\s*(?:([+-])\s*(\S+))?")
 
 
 def _split_address(text):
@@ -411,18 +451,24 @@ def _split_address(text):
 
 
 def address_value(text, symbol_table):
-    """The value of a constant, label or label+N address term: (value, is_label), or an error string."""
+    """The value of a constant, label or label+N address term: (value, is_label), or an error string.
+    N is a number or a character, and may have a sign of its own after the +, as MARS allows."""
     try:
         value = _signed32(parse_int(text))
         return (value, False) if value is not None else f"Address '{text}' does not fit in 32 bits"
     except ValueError:
         pass
-    m = _LABEL_EXPRESSION.match(text)
-    if not m:
+    m = _LABEL_EXPRESSION.fullmatch(text)
+    label, sign, offset = m.groups() if m else (text, None, None)
+    try:
+        if not is_name(label) or sign == '-' and offset[0] in '+-':
+            raise ValueError
+        offset = parse_int(offset) if offset else 0
+    except ValueError:
         return f"Invalid memory operand format: '{text}'. Expected a label, a constant or 'offset($reg)'"
-    if m.group(1) not in symbol_table:
-        return f"Undefined label: '{m.group(1)}'"
-    return _resolve_address_operand(text, symbol_table), True
+    if label not in symbol_table:
+        return f"Undefined label: '{label}'"
+    return (symbol_table[label] + (-offset if sign == '-' else offset)) & 0xFFFFFFFF, True
 
 
 def _hi_lo(value):

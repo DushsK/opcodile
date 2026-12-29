@@ -385,6 +385,9 @@ class MipsAssembler:
                      self.parsed_lines.append(parsed) # Store parsed line
                      continue # Move to next line
 
+                 if directive not in DIRECTIVES:
+                     continue # _parse_line has added the error
+
                  # --- Handle Data Allocation/Alignment Directives ---
                  if not self.in_data_segment:
                       # Only allow these directives in .data segment
@@ -419,9 +422,6 @@ class MipsAssembler:
                                  self._align_data(1 << n)
                          except ValueError: self._add_error(line_num, f"Invalid alignment value for .align: {args[0]} (must be 0-14)", original_text)
                      else: self._add_error(line_num, ".align expects one argument (power of 2 exponent)", original_text)
-                 elif directive not in DIRECTIVES:
-                     # Error for unknown directive added during parsing, just skip here
-                     pass
                  # Add other directives (.float, .double) if needed
 
                  if self.current_address + increment > DATA_SEGMENT_LIMIT:

@@ -509,6 +509,12 @@ def test_entry_point_is_a_global_main(assembler):
     assert result["entry_point"] == 0x00400004
 
 
+@pytest.mark.parametrize("section", [".text", ".data"])
+def test_an_unknown_directive_gives_one_message(assembler, section):
+    result = assembler.assemble(f"{section}\n.ktext\n")
+    assert [(e["line"], e["message"]) for e in result["errors"]] == [(2, "Unknown directive: '.ktext'")]
+
+
 @pytest.mark.parametrize("names", ["x y main", "x, y, main", "x, y\tmain"])
 def test_globl_declares_each_name(assembler, names):
     result = assembler.assemble(f".globl {names}\n.text\nx: nop\ny: nop\nmain: nop\n")

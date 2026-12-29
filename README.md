@@ -232,7 +232,7 @@ Ideas being explored, roughly in order:
 
 ## Contributing
 
-Issues and pull requests are welcome. Branch off `develop`, keep commits small and in [Conventional Commits](https://www.conventionalcommits.org/) style, make sure the tests pass, and open the pull request against `develop`.
+Issues and pull requests are welcome. Pull requests go to `develop`, not `main`; [CONTRIBUTING.md](CONTRIBUTING.md) has the conventions for branches, commits and tests.
 
 ## Acknowledgements
 

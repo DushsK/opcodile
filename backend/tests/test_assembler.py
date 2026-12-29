@@ -509,6 +509,14 @@ def test_entry_point_is_a_global_main(assembler):
     assert result["entry_point"] == 0x00400004
 
 
+@pytest.mark.parametrize("names", ["x y main", "x, y, main", "x, y\tmain"])
+def test_globl_declares_each_name(assembler, names):
+    result = assembler.assemble(f".globl {names}\n.text\nx: nop\ny: nop\nmain: nop\n")
+    assert not result["errors"], result["errors"]
+    assert assembler.global_symbols == {"x", "y", "main"}
+    assert result["entry_point"] == 0x00400008
+
+
 @pytest.mark.parametrize("code", [
     "helper: jr $ra\nmain: li $v0, 10\nsyscall\n",                          # main is not global
     ".globl main\nli $v0, 10\nsyscall\n",                                   # no main label

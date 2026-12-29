@@ -196,6 +196,7 @@ export default function CodeEditor() {
         minimap: { enabled: false },
         scrollBeyondLastLine: false,
         renderFinalNewline: 'on', // on Linux the editor would dim the number of an empty last line
+        acceptSuggestionOnEnter: 'off', // Enter always ends the line; Tab takes a word from the list
         renderLineHighlight: 'line',
         overviewRulerLanes: 0,
         hideCursorInOverviewRuler: true,

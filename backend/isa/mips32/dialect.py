@@ -341,7 +341,13 @@ def is_register(text):
 
 
 # --- Numbers, operands and addresses ---
-_CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, '0': 0, '\\': 92, "'": 39, '"': 34}
+_CHAR_ESCAPES = {'n': 10, 't': 9, 'r': 13, 'b': 8, 'f': 12, '0': 0, '\\': 92, "'": 39, '"': 34}
+
+
+def unescaped(text):
+    """The text of a string literal, without its quotes, with its escapes put in. As in MARS, a backslash
+    before any other character is dropped: \\x41 is x41."""
+    return re.sub(r"\\(.)", lambda m: chr(_CHAR_ESCAPES[m[1]]) if m[1] in _CHAR_ESCAPES else m[1], text, flags=re.DOTALL)
 
 
 _NUMBER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
@@ -349,12 +355,14 @@ _NUMBER = re.compile(r"([+-]?)(0[xX][0-9a-fA-F]+|[0-9]+)")
 
 def parse_int(text):
     """An integer literal as MARS accepts it: decimal, 0x-hex, octal with a leading zero, or a character
-    such as 'a' or '\\n'. 08 cannot be octal and is decimal, though not after a sign. Raises
+    such as 'a', '\\n' or '\\101', the last with three octal digits. 08 cannot be octal and is decimal, though not after a sign. Raises
     ValueError otherwise."""
     t = text.strip()
-    m = re.fullmatch(r"'(\\[ntr0\\'\"]|[^\\'])'", t)
+    m = re.fullmatch(r"'(\\[ntrbf0\\'\"]|\\[0-3][0-7]{2}|[^\\'])'", t)
     if m:
         c = m.group(1)
+        if len(c) == 4:
+            return int(c[1:], 8)
         return _CHAR_ESCAPES[c[1]] if len(c) == 2 else ord(c)
     m = _NUMBER.fullmatch(t)
     if not m:

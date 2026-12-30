@@ -525,13 +525,22 @@ def test_globl_declares_each_name(assembler, names):
 
 @pytest.mark.parametrize("code", [
     "helper: jr $ra\nmain: li $v0, 10\nsyscall\n",                          # main is not global
-    ".globl main\nli $v0, 10\nsyscall\n",                                   # no main label
     ".globl main\n.data\nmain: .word 1\n.text\nli $v0, 10\nsyscall\n",       # main is data
 ])
 def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler, code):
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+@pytest.mark.parametrize("source, line, name", [
+    (".globl mian\nmain: li $v0, 10\nsyscall", 1, "mian"),
+    ("main: nop\n.globl main, x+4", 2, "x+4"),
+    ("nop\n.globl $t0", 2, "$t0"),
+])
+def test_globl_needs_the_name_of_a_label(assembler, source, line, name):
+    errors = assembler.assemble(source)["errors"]
+    assert [(e["line"], e["message"]) for e in errors] == [(line, f"No label is called '{name}', so it cannot be declared with .globl")]
 
 
 # What MARS 4.5 prints for `li $a0, N` and `lw $a0, x` with `x: .word N`
@@ -592,11 +601,77 @@ def test_data_values_need_no_commas(assembler):
     assert result["data_segment"] == expected["data_segment"]
 
 
+# What MARS 4.5 has in memory for these lines of .data, from 0x10010000 on
+MARS_STRING_DATA = [
+    (r'.ascii "\a|\v|\x41|\101|\q"', "61 7c 76 7c 78 34 31 7c 31 30 31 7c 71"),
+    (r'.ascii "\n|\t|\0|\\|\r|\b|\f|\"|\'"', "0a 7c 09 7c 00 7c 5c 7c 0d 7c 08 7c 0c 7c 22 7c 27"),
+    (r'.ascii "\0123" "\u0041" "\N" "a\8"', "00 31 32 33 75 30 30 34 31 4e 61 38"),
+    ('.ascii "\u00e9\u00ff"', "e9 ff"),
+]
+MARS_DATA = MARS_STRING_DATA + [
+    ("m: .word 1, 2,\n 3, 4", "01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00"),
+    ("m: .word 1\n# c\n\n 3 -4 # d\n'a'", "01 00 00 00 03 00 00 00 fc ff ff ff 61 00 00 00"),
+    ("m: .byte 1 2\n3\n.word 5\n6", "01 02 03 00 05 00 00 00 06 00 00 00"),
+    ("m: .word 1\nn: .word m\nm, n", "01 00 00 00 00 00 01 10 00 00 01 10 04 00 01 10"),
+    ('m: .asciiz "ab"\nx: "cd"\n.word x', "61 62 00 63 64 00 00 00 03 00 01 10"),
+    ("m: .word 1\n.text\nnop\n.data\n.globl m\n.align 3\n2", "01 00 00 00 00 00 00 00 02 00 00 00"),
+    ("m: .byte 1\n.align 0\n.word 2\n3", "01 02 00 00 00 03 00 00 00"),
+    ("m: .word\n 5, 6", "05 00 00 00 06 00 00 00"),
+    (".float 1.5f, 2.5F, 1d, 3D, 1e3f", "00 00 c0 3f 00 00 20 40 00 00 80 3f 00 00 40 40 00 00 7a 44"),
+    (".double 1.5d", "00 00 00 00 00 00 f8 3f"),
+    (".float 1.5\n.5, 2", "00 00 c0 3f 00 00 00 3f 00 00 00 40"),
+    ('.asciiz\n# next\nx:\n"ab"', "61 62 00"),
+    (r".byte '\101', '\b', '\f', '\0', '\n', '\377'", "41 08 0c 00 0a ff"),
+]
+
+
+@pytest.mark.parametrize("lines, stored", MARS_DATA)
+def test_data_is_stored_as_mars_stores_it(assembler, lines, stored):
+    result = assembler.assemble(f".data\n{lines}\n")
+    assert not result["errors"], result["errors"]
+    assert bytes.fromhex(result["data_segment"]) == bytes.fromhex(stored)
+
+
+def test_align_reaches_as_far_as_the_data_segment(assembler):
+    result = assembler.assemble(".data\n.byte 1\n.align 15\nx: .word x")
+    assert not result["errors"] and result["data_segment"][-8:] == "00800110"
+    assert errors_of(assembler, ".data\n.align 22\nx: .byte 1") == ["This .byte goes past the end of the data segment (0x103fffff)"]
+
+
+@pytest.mark.parametrize("lines, message", [
+    ("5, 6", "These values need a directive before them, such as .word"),
+    (".word 1\n.space 4\n2", "These values need a directive before them, such as .word"),
+    (".word 1\nli $t0, 5", "Instructions not allowed in .data segment"),
+    (".word 1\nlii $t0, 5", "Instructions not allowed in .data segment"),
+    (".word 1\nfoo", "'foo' is no instruction, and no label whose address could be stored here"),
+    (".word 1\nmain: jall foo", "'jall' is no instruction, and no label whose address could be stored here"),
+    (".align 31\na: .word 1\nb: .word 2", "This .align goes past the end of the data segment (0x103fffff)"),
+    (".asciiz\n.word 1", ".asciiz expects at least one double-quoted string"),
+    ('.word 1\n.ascii\nx: ', ".ascii expects at least one double-quoted string"),
+    (".byte 1\nfoo", "Instructions not allowed in .data segment"),
+    ('.ascii "\u015f"', "'\u015f' does not fit in a byte: strings hold ASCII and letters such as \u00e9, up to U+00FF"),
+    (".byte '\\400'", "Invalid value for .byte: ''\\400''"),
+])
+def test_lines_of_data_that_say_what_is_wrong(assembler, lines, message):
+    assert errors_of(assembler, ".data\n" + lines) == [message]
+
+
+def test_values_do_not_go_on_from_one_file_to_the_next(assembler):
+    files = [{"filename": "a.s", "content": ".data\n.word 1"}, {"filename": "b.s", "content": ".data\n2"}]
+    assert [(e["file"], e["line"]) for e in assembler.assemble(files)["errors"]] == [("b.s", 2)]
+
+
+def test_letters_beyond_ascii_are_printed(assembler):
+    from backend import tracer
+    machine = tracer.load('.data\nx: .asciiz "\u00e9t\u00e9"\n.text\nla $a0, x\nli $v0, 4\nsyscall\nli $v0, 10\nsyscall')
+    assert sum(1 for _ in tracer.retire(machine, [], 100)) and machine.persistent_output == "\u00e9t\u00e9"
+
+
 @pytest.mark.parametrize("line, message", [
     ("$t0: nop", "Unknown instruction: '$t0:'"),
     ("$f1: nop", "Unknown instruction: '$f1:'"),
     (".word: nop", "Unknown directive: '.word:'"),
-    (".5: nop", "Unknown directive: '.5:'"),
+    (".5: nop", "Unknown instruction: '.5:'"),
     ("$t0: .eqv N 5", "Unknown instruction: '$t0:'"),
     ('"abc"', "Unknown instruction: '\"abc\"'"),
     ("li $t0 5 6", "Invalid operands for pseudo-instruction 'li'"),
@@ -628,7 +703,7 @@ def test_space_and_align_take_any_number(assembler, line, address):
     (".space -4", "Invalid size for .space: -4"), (".space n", "Invalid size for .space: n"),
     (".space", ".space expects one argument (size in bytes)"),
     (".space 4, 5", ".space expects one argument (size in bytes)"),
-    (".align -1", "Invalid alignment value for .align: -1 (must be 0-14)"),
+    (".align -1", "Invalid alignment value for .align: -1 (must be 0-31)"),
 ])
 def test_space_and_align_refuse_other_operands(assembler, line, message):
     assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]

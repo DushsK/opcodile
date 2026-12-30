@@ -208,13 +208,14 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 
 | Case | Behaviour | Shown by |
 |---|---|---|
-| Services | 1 to 17; any other number raises exception 8. *MARS has more,* from 30 up | `exceptions_handled`, `error_syscall` |
+| Services | 1 to 17 and 34 to 36; any other number raises exception 8. *MARS has more,* from 30 up | `exceptions_handled`, `error_syscall` |
 | Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line | `input_refused` |
 | Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after dropping characters up to U+0020 at both ends. So an integer may use the digits of any script, a floating-point number only 0 to 9 | `console_input`, `input_refused` |
 | `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing | `console_input` |
 | Input characters beyond U+00FF | the low 8 bits are stored | `input_refused` |
 | `read_char` (12) | the first character of the line | `console_input`, `input_refused` |
 | `print_int` (1) | signed decimal | `console_output` |
+| `print_hex` (34), `print_binary` (35), `print_unsigned` (36) | `0x` and 8 lower-case hexadecimal digits; 32 binary digits; unsigned decimal | `console_output` |
 | `print_float` (2), `print_double` (3) | as Java's `Float.toString` and `Double.toString`: the shortest digits that identify the value, at least one after the point, plain for magnitudes from 10⁻³ up to 10⁷ and otherwise as `1.5E10`; also `NaN`, `Infinity` and `-Infinity` | `console_output` |
 | `print_char` (11) | the low 8 bits of `$a0` | `console_output` |
 | `print_string` (4) | up to the zero byte. If the string runs into inaccessible memory, the characters before that are printed and then exception 4 is raised | `console_output`, `syscall_exceptions` |

@@ -367,6 +367,16 @@ def test_break_refuses_other_operands(line, message):
     assert [e["message"] for e in MipsAssembler().assemble(line)["errors"]] == [message]
 
 
+@pytest.mark.parametrize("service, value, printed", [
+    (34, -2, "0xfffffffe"), (34, 5, "0x00000005"), (34, 0, "0x00000000"), (34, -2147483648, "0x80000000"),
+    (35, -2, "1" * 31 + "0"), (35, 5, "0" * 29 + "101"), (35, 0, "0" * 32),
+    (36, -2, "4294967294"), (36, 5, "5"), (36, -2147483648, "2147483648"),
+])
+def test_integers_print_in_hexadecimal_in_binary_and_unsigned(service, value, printed):
+    state = build(f"li $a0, {value}\nli $v0, {service}\nsyscall\nli $v0, 10\nsyscall").run()
+    assert (state["state"], state["output"]) == ("finished", printed)
+
+
 def test_unknown_syscall_raises_the_syscall_exception():
     state = build("li $v0, 99\nsyscall").run()
     assert state["state"] == "error"

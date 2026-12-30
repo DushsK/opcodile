@@ -22,7 +22,8 @@ export interface Engine {
 
   assemble(source: string): Promise<AssembleResult>;
   disassemble(words: string[]): Promise<DisassembleResult>;
-  load(program: AssembleResult): Promise<SimState>;
+  /** seed is where random numbers start that the program draws without a seed of its own. Without one they differ in every run. */
+  load(program: AssembleResult, seed?: number | null): Promise<SimState>;
   /** Executes up to count instructions (at most 5,000): fewer if the program needs input, ends or fails. Breakpoints do not stop it. */
   step(count?: number): Promise<SimState>;
   stepBack(): Promise<SimState>;

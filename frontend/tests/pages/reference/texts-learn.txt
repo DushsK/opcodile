@@ -198,7 +198,7 @@ cvt.w.d fd, fs fd ← fs converted from double to integer, rounded to nearest
 A half goes to the even neighbour: 2.5 gives 2 and 3.5 gives 4. MARS cuts the fraction off instead, so 3.5 gives 3 there.
 FR
 syscall Ask the environment for the service numbered in $v0
-Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0.
+Arguments go in $a0–$a3 or $f12; results come back in $v0, $f0 or, for the time and random numbers, $a0.
 R
 li rt, imm rt ← imm
 Becomes addiu, or lui + ori for constants that need more than 16 bits.
@@ -284,9 +284,15 @@ $v0 Service Arguments Result
 15 write $a0 = fd, $a1 = buffer, $a2 = length $v0 = bytes written, or -1
 16 close $a0 = fd —
 17 exit2 $a0 = exit code —
+30 system_time — $a0, $a1 = low and high word of the milliseconds since 1970
 34 print_hex $a0 = integer, printed as 0x and 8 hexadecimal digits —
 35 print_binary $a0 = integer, printed as 32 binary digits —
 36 print_unsigned $a0 = integer, printed as unsigned decimal —
+40 set_seed $a0 = number of the stream, $a1 = seed —
+41 random_int $a0 = number of the stream $a0 = any integer
+42 random_int_range $a0 = number of the stream, $a1 = bound $a0 = integer from 0 up to bound − 1
+43 random_float $a0 = number of the stream $f0 = float from 0 up to, not including, 1
+44 random_double $a0 = number of the stream $f0 = double from 0 up to, not including, 1
 Differences from MARS
 Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.
 When Opcodile MARS 4.5 Why
@@ -305,7 +311,9 @@ lw and sw need an address that is a multiple of 4, and lh and sh a multiple of 2
 Why does the console say it is waiting?
 A read syscall (read_int, read_float, read_string, read_char) is paused until you type a value and press Send. The prompt says which kind of value the program expects.
 Which syscalls can my program use?
-The SPIM set, numbers 1 to 17, and MARS's 34 to 36, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.
+The SPIM set, numbers 1 to 17, and from MARS 30, 34 to 36 and 40 to 44, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.
+Can I get the same random numbers again?
+Yes. Give the stream a seed with syscall 40 before you draw from it: the numbers are then the same in every run, and the same as in MARS. Without a seed they differ from run to run; after such a run, a box in the Console keeps the numbers of that run for the next ones.
 Is the five-stage pipeline the same machine that runs my program?
 The program runs instruction by instruction; the pipeline view replays the same instructions through a timing model of the classic five stages, with forwarding, stalls and branch prediction you can switch on and off. The results are identical; only the cycle count changes.
 Why is memory shown backwards in the ASCII column?

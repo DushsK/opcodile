@@ -168,6 +168,11 @@ def test_macro_arguments_are_put_in_as_written(call, text):
         assert not result["errors"] and bytes.fromhex(result["data_segment"]) == text + b"\0"
 
 
+def test_a_macro_parameter_is_no_part_of_a_longer_name():
+    lines = MipsPreprocessor().preprocess([{"content": "%macro m(a, n)\nli $a, n\nj .a\nj done.n\n%end_macro\nm(t0, 5)"}])
+    assert [line["text"] for line in lines] == ["li $t0, 5", "j .a", "j done.n"]
+
+
 def test_macro_arguments_may_have_the_names_of_parameters():
     lines = MipsPreprocessor().preprocess([{"content": "%macro two(x, y)\nadd $t0, x, y\n%end_macro\ntwo(y, x)"}])
     assert [line["text"] for line in lines] == ["add $t0, y, x"]
@@ -180,9 +185,9 @@ def test_macro_arguments_may_have_the_names_of_parameters():
     (".eqv add 5", 1, "'add' is an instruction, so it cannot be a name in .eqv"),
     (".eqv LI 5", 1, "'LI' is an instruction, so it cannot be a name in .eqv"),
     (".eqv c.eq.s, 5", 1, "'c.eq.s' is an instruction, so it cannot be a name in .eqv"),
-    (".eqv a.b 5", 1, "'a.b' cannot be a name in .eqv: use letters, digits and _"),
-    (".eqv $r 5", 1, "'$r' cannot be a name in .eqv: use letters, digits and _"),
-    (".eqv 5 6", 1, "'5' cannot be a name in .eqv: use letters, digits and _"),
+    (".eqv .word 5", 1, "'.word' cannot be a name in .eqv: use letters, digits, _, . and $, and no register or directive"),
+    (".eqv $T0 5", 1, "'$T0' cannot be a name in .eqv: use letters, digits, _, . and $, and no register or directive"),
+    (".eqv 5 6", 1, "'5' cannot be a name in .eqv: use letters, digits, _, . and $, and no register or directive"),
     (".eqv A0 1\n" + "".join(f".eqv A{i} A{i - 1}+A{i - 1}\n" for i in range(1, 31)) + "li $t0, A30", 32,
      "The .eqv names on this line stand for more than 100000 characters"),
     (".eqv P Q\n.eqv Q P\nli $t0, P", 3, "The .eqv names on this line refer to each other without end"),

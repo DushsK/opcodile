@@ -547,10 +547,64 @@ def test_numbers_are_read_as_mars_reads_them(assembler, text, value):
     assert result["data_segment"] == expected["data_segment"] == (value & 0xFFFFFFFF).to_bytes(4, "little").hex() + 3 * "05000000"
 
 
-@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 5", "\u0665"])
+@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 - 5", "\u0665"])
 def test_what_mars_does_not_read_as_a_number_is_an_error(assembler, text):
     for line in (f"li $a0, {text}", f"addi $a0, $a0, {text}", f".data\n.word {text}", f".data\n.byte {text}"):
         assert errors_of(assembler, line), line
+
+
+# What MARS 4.5 makes of lines without commas, with too many, and with names that hold dots and dollar signs
+MARS_LINE_ENCODINGS = [
+    ("add $t1 $t0 $t0\nli $v0 4", "01084820 24020004"),
+    ("li, $t0, 5\nadd,, $t0,,$t1,$t2,\n, li $t0 5", "24080005 012a4020 24080005"),
+    ("li $t0 -5\naddi $t0 $t0 -5\naddi $t0 $t0 +5", "2408fffb 2108fffb 21080005"),
+    ("li $t0 'a'\nli $t0 ' '\nli $t0 ','", "24080061 24080020 2408002c"),
+    ("sw $t0 ($sp)\nsw $t0 4 ($sp)\nsw $t0 -4 ( $sp )\nsw $t0, ($sp)", "afa80000 afa80004 afa8fffc afa80000"),
+    ("s.s $f0 ($sp)\nc.lt.s $f0 $f1", "e7a00000 4601003c"),
+    ("sll $t0 $t1 4\nsllv $t0 $t1 $t2\njalr $ra $t0\nmfc0 $t0 $12", "00094100 01494004 0100f809 40086000"),
+    (".data\nx: .word 1\n.text\nlw $t0, x + 4\nlw $t0 x +4\nlw $t0 x+ 4", "3c011001 8c280004 3c011001 8c280004 3c011001 8c280004"),
+    (".data\nx: .word 1\n.text\nlw $t0 x + 4 ($t1)\nlw $t0 x( $t1 )", "3c011001 00290821 8c280004 3c011001 00290821 8c280000"),
+    (".data\nx: .word 1\n.text\nlw $t0, x+-4($t1)\nla $t0 x + -4\nlw $t0, x+'a'", "3c011001 00290821 8c28fffc 3c011000 3428fffc 3c011001 8c280061"),
+    ("main :\nb main\nend  : nop\n b  end", "0401ffff 00000000 0401fffe"),
+    ("a.b: nop\nbeq $t0 $t1 a.b\nbnez $t0 a.b\nj a.b", "00000000 1109fffe 1500fffd 08100000"),
+    ("$L: nop\nj $L\nbeq $0 $0 $L\nblt $t0 $t1 $L", "00000000 08100000 1000fffd 0109082a 1420fffb"),
+    (".data\n.L1: .word 1\n$32: .word 1\n.text\nlw $t0 .L1\nla $t0, $32", "3c011001 8c280000 3c011001 34280004"),
+    ("\u00e9t\u00e9: nop\nj \u00e9t\u00e9", "00000000 08100000"),
+    (".eqv my.size 5\n.eqv $size 6\n.eqv .n 7\n.eqv size 8\nli $t0, my.size\nli $t0 $size\nli $t0 .n\nli $t0 size", "24080005 24080006 24080007 24080008"),
+    (".eqv OFF -4\n.data\nx: .word 1\n.text\nlw $t0, x+OFF", "3c011001 8c28fffc"),
+    (".data\nx: .word 1\n.text\nlw $t0,4,($sp)\nlw $t0,(,$sp,)\nlw $t0, x+4,($t1)\nlw $t0, x+' '", "8fa80004 8fa80000 3c011001 00290821 8c280004 3c011001 8c280020"),
+    ("x: ,\n,\nnop\n.eqv, N, 5\n, .eqv M 6\nli $t0 N\nli $t0 M", "00000000 24080005 24080006"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_LINE_ENCODINGS)
+def test_lines_are_taken_apart_as_mars_does(assembler, source, words):
+    result = assembler.assemble(source)
+    assert not result["errors"], result["errors"]
+    assert [word["hex"][2:] for word in result["machine_code"]] == words.split()
+
+
+def test_data_values_need_no_commas(assembler):
+    given = ".data\n.word 1 -2 +3\n.byte 1,2 3,\n.word 'a' 'b' 0 : 2\n.float 1.5 -2.5e-1 1e+2\n.asciiz\"a b\"\n.word x -4, x, -4"
+    plain = ".data\n.word 1, -2, 3\n.byte 1, 2, 3\n.word 97, 98, 0:2\n.float 1.5, -2.5e-1, 1e+2\n.asciiz \"a b\"\n.word x-4\n.word x\n.word -4"
+    result, expected = (assembler_.assemble(text + "\nx: .word 7") for assembler_, text in ((assembler, given), (MipsAssembler(), plain)))
+    assert not result["errors"], result["errors"]
+    assert result["data_segment"] == expected["data_segment"]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("$t0: nop", "Unknown instruction: '$t0:'"),
+    ("$f1: nop", "Unknown instruction: '$f1:'"),
+    (".word: nop", "Unknown directive: '.word:'"),
+    (".5: nop", "Unknown directive: '.5:'"),
+    ("$t0: .eqv N 5", "Unknown instruction: '$t0:'"),
+    ('"abc"', "Unknown instruction: '\"abc\"'"),
+    ("li $t0 5 6", "Invalid operands for pseudo-instruction 'li'"),
+    ("addi $t0 $t0 - 5", "Incorrect operand count for 'addi'. Expected 3, got 4."),
+    ("lw $t0, $t1", "Invalid memory operand format: '$t1'. Expected a label, a constant or 'offset($reg)'"),
+])
+def test_names_and_spaces_that_mars_refuses_too(assembler, line, message):
+    assert message in errors_of(assembler, line)
 
 
 def test_leading_zeros_in_offsets_and_counts(assembler):

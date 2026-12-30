@@ -8,7 +8,7 @@ from backend.isa import codec
 from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
 from backend.isa.mips32.dialect import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
-    DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, parse_int, split_operands, address_value,
+    DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, NAME, is_name, parse_int, split_operands, address_value,
 )
 
 # jalr reads both of its operands before giving up, so `jalr $foo, $bar` reports both bad names
@@ -19,6 +19,9 @@ AUTO_ALIGN_DIRECTIVES = {'.half': 2, '.word': 4, '.float': 4, '.double': 8}
 # Bytes per value of the directives that take a list of values
 DATA_VALUE_SIZE = {'.byte': 1, '.half': 2, '.word': 4, '.float': 4, '.double': 8}
 _REPEAT_RE = re.compile(r'^(.*\S)\s*:\s*(0[xX][0-9a-fA-F]+|[0-9]+)$')
+
+
+_LABEL_RE = re.compile(rf'\s*({NAME})\s*:\s*(.*)', re.DOTALL)
 
 
 def _repeated(arg):
@@ -256,20 +259,26 @@ class MipsAssembler:
             return None # Skip empty/comment lines
 
         # --- Check for Label ---
-        label_match = re.match(r'^\s*([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)', line)
+        label_match = _LABEL_RE.match(line)
         label = None
-        if label_match:
+        if label_match and is_name(label_match.group(1)):
             label = label_match.group(1)
             line = label_match.group(2).strip()
 
         if not line: # Line could just be a label
             return {"type": "label_only", "label": label, "line_num": line_num, "original_text": original_line}
 
+        # The first word ends at a space, a comma or a string; commas around it count as spaces, as in MARS
+        word, rest = re.match(r'[\s,]*([^\s,"]*)[\s,]*(.*)', line, re.DOTALL).groups()
+        if not word:
+            if not rest:                                    # nothing but commas
+                return {"type": "label_only", "label": label, "line_num": line_num, "original_text": original_line} if label else None
+            word, rest = rest, ""                           # a string, which no line starts with
+
         # --- Check for Directive ---
-        if line.startswith('.'):
-            parts = re.split(r'\s+', line, maxsplit=1) # Use maxsplit keyword
-            directive = parts[0].lower()
-            args_str = parts[1] if len(parts) > 1 else ""
+        if word.startswith('.'):
+            directive = word.lower()
+            args_str = rest
             args = []
             # String directives take a list of quoted strings, with escape sequences
             if directive in ['.asciiz', '.ascii']:
@@ -288,12 +297,8 @@ class MipsAssembler:
             return {"type": "directive", "label": label, "directive": directive, "args": args, "line_num": line_num, "original_text": original_line}
 
         # --- Assume Instruction ---
-        parts = re.split(r'\s+', line, maxsplit=1) # Use maxsplit keyword
-        instruction = parts[0].lower()
-        operands_str = parts[1] if len(parts) > 1 else ""
-
-        # Split operands by comma (not inside a quoted character), trim whitespace
-        operands = split_operands(operands_str)
+        instruction = word.lower()
+        operands = split_operands(rest)
 
         return {
             "type": "instruction",

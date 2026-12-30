@@ -162,7 +162,7 @@ export default function ConvertPage() {
                       const line = lineOf(i);
                       const from = line ? uncommented(srcLines[line - 1] ?? '', language) : '';
                       const asmText = dir === 'asm' ? decode(w).text : disOut[i]?.text;
-                      const pseudo = dir === 'asm' && from && statement(from, language).split(/\s+/)[0] !== decode(w).mnemonic;
+                      const pseudo = dir === 'asm' && from && statement(from, language).split(/[\s,]+/)[0] !== decode(w).mnemonic;
                       return (
                         <tr key={i} onClick={() => setSel(i)}
                           className={`border-b border-rule last:border-b-0 cursor-pointer has-[:focus-visible]:outline-2 -outline-offset-2 outline-(--focus) ${sel === i ? 'bg-control-tint' : 'hover:bg-paper'}`}>

@@ -13,9 +13,10 @@ export const language: Language = {
       root: [
         [/#.*$/, 'comment'],
         [LABEL, 'type.identifier'],
-        [/^\s*(\.[a-z]+)/, 'directive'],
+        [/^\s*(\.[a-z_]+)/, 'directive'],
         [/^\s*([a-z][a-z0-9.]*)/, 'keyword'],
-        [/\.[a-z]+/, 'directive'],
+        [/\.[a-z_]+/, 'directive'],
+        [/%[A-Za-z_]\w*/, 'variable'], // a parameter of a macro
         [/\$[a-z0-9]+/, 'variable'],
         [/-?0x[0-9a-fA-F]+/, 'number'],
         [/-?\d+(\.\d+)?/, 'number'],

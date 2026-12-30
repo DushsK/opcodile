@@ -720,6 +720,12 @@ class MipsSimulator(MachineBase):
                  char_val = self.registers[4] & 0xFF # Lower byte
                  output_char = chr(char_val); self._print(output_char)
                  logger.info(f"Syscall print_char: '{output_char}' (ASCII {char_val})")
+            elif syscall_code == 34: # print_hex ($a0)
+                 self._print(f"0x{self.registers[4] & 0xFFFFFFFF:08x}")
+            elif syscall_code == 35: # print_binary ($a0)
+                 self._print(f"{self.registers[4] & 0xFFFFFFFF:032b}")
+            elif syscall_code == 36: # print_unsigned ($a0)
+                 self._print(str(self.registers[4] & 0xFFFFFFFF))
             elif syscall_code == 17: # exit2 (with exit code in $a0)
                  self.state = "finished"; self.exit_code = to_signed_32(self.registers[4])
                  self.termination_reason = f"Program exited via syscall 17 with code {self.exit_code}."

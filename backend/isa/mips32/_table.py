@@ -284,5 +284,8 @@ ENVIRONMENT = {
         {'number': 15, 'name': 'write', 'args': '$a0 = fd, $a1 = buffer, $a2 = length', 'result': '$v0 = bytes written, or -1', 'input': None, 'input_when': None},
         {'number': 16, 'name': 'close', 'args': '$a0 = fd', 'result': '', 'input': None, 'input_when': None},
         {'number': 17, 'name': 'exit2', 'args': '$a0 = exit code', 'result': '', 'input': None, 'input_when': None},
+        {'number': 34, 'name': 'print_hex', 'args': '$a0 = integer, printed as 0x and 8 hexadecimal digits', 'result': '', 'input': None, 'input_when': None},
+        {'number': 35, 'name': 'print_binary', 'args': '$a0 = integer, printed as 32 binary digits', 'result': '', 'input': None, 'input_when': None},
+        {'number': 36, 'name': 'print_unsigned', 'args': '$a0 = integer, printed as unsigned decimal', 'result': '', 'input': None, 'input_when': None},
     ),
 }

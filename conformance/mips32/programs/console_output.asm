@@ -1,4 +1,4 @@
-# Printing integers, characters, strings, floats and doubles, and exit with a code.
+# Printing integers in every base, characters, strings, floats and doubles, and exit with a code.
         .data
         .align 3
 values: .double 0.0, -0.0, 1.0, 0.1, 123456.789, 9999999.0, 10000000.0, 0.001, 0.00099, 1.5e300, 5.0e-324
@@ -36,6 +36,16 @@ nexts:  l.s   $f12, 0($s0)
         addiu $s0, $s0, 4
         addiu $s1, $s1, -1
         bnez  $s1, nexts
+        li    $s1, -2               # in hexadecimal, in binary and unsigned
+bits:   li    $s0, 34
+nextb:  move  $a0, $s1
+        move  $v0, $s0
+        syscall
+        jal   line
+        addiu $s0, $s0, 1
+        bne   $s0, 37, nextb
+        addiu $s1, $s1, 7           # -2, then 5
+        blt   $s1, 6, bits
         li    $a0, -3
         li    $v0, 17
         syscall

@@ -284,6 +284,9 @@ $v0 Service Arguments Result
 15 write $a0 = fd, $a1 = buffer, $a2 = length $v0 = bytes written, or -1
 16 close $a0 = fd —
 17 exit2 $a0 = exit code —
+34 print_hex $a0 = integer, printed as 0x and 8 hexadecimal digits —
+35 print_binary $a0 = integer, printed as 32 binary digits —
+36 print_unsigned $a0 = integer, printed as unsigned decimal —
 Differences from MARS
 Opcodile aims to run a program the way MARS 4.5 does, down to the addresses and the error messages. In three places it does something else on purpose. If the two disagree about your program, look here first.
 When Opcodile MARS 4.5 Why
@@ -302,7 +305,7 @@ lw and sw need an address that is a multiple of 4, and lh and sh a multiple of 2
 Why does the console say it is waiting?
 A read syscall (read_int, read_float, read_string, read_char) is paused until you type a value and press Send. The prompt says which kind of value the program expects.
 Which syscalls can my program use?
-The SPIM and MARS set, numbers 1 to 17, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.
+The SPIM set, numbers 1 to 17, and MARS's 34 to 36, listed in the reference below. File syscalls 13 to 16 work on files in memory, never on your real disk; the files are gone when the program is loaded or reset.
 Is the five-stage pipeline the same machine that runs my program?
 The program runs instruction by instruction; the pipeline view replays the same instructions through a timing model of the classic five stages, with forwarding, stalls and branch prediction you can switch on and off. The results are identical; only the cycle count changes.
 Why is memory shown backwards in the ASCII column?

@@ -289,3 +289,18 @@ args = "$a0 = fd"
 number = 17
 name = "exit2"
 args = "$a0 = exit code"
+
+[[syscall]]
+number = 34
+name = "print_hex"
+args = "$a0 = integer, printed as 0x and 8 hexadecimal digits"
+
+[[syscall]]
+number = 35
+name = "print_binary"
+args = "$a0 = integer, printed as 32 binary digits"
+
+[[syscall]]
+number = 36
+name = "print_unsigned"
+args = "$a0 = integer, printed as unsigned decimal"

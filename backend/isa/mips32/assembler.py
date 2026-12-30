@@ -5,6 +5,7 @@ import struct
 
 from backend.isa import codec
 from backend.isa.mips32._table import ENVIRONMENT, FORMATS, INSTRUCTIONS, OPERAND_TYPES, REAL
+from backend.isa.mips32.preprocessor import MipsPreprocessor, in_macro
 from backend.isa.mips32.dialect import (
     REGISTER_MAP, PSEUDO_INSTRUCTIONS, PSEUDO_HANDLERS, PSEUDO_SIZE_ESTIMATE, DIRECTIVES,
     DATA_SEGMENT_LIMIT, FP_REGISTER_MAP, NAME, is_name, is_register, unescaped, parse_int, split_operands, address_value,
@@ -69,6 +70,7 @@ class MipsAssembler:
         self.address_to_line_map = {} # Map address -> original source line number
         self.address_to_file_map = {} # and -> its file's name, for a program made of files
         self._file = None             # the file of the line being assembled, if it has a name
+        self._place = ""              # and where in a macro it comes from, for messages
 
     def _start_pass(self):
         """Every pass starts in .text with both section counters at their base addresses."""
@@ -77,7 +79,7 @@ class MipsAssembler:
         self.in_data_segment = False
         self.auto_align = True
         self.last_data = None         # the data directive that a line of values goes on with
-        self._file = None
+        self._file, self._place = None, ""
 
     def _move_section(self, directive, args, line_num, original_text):
         """Continues the section at the address after .data or .text. The simulator loads the program's
@@ -97,12 +99,16 @@ class MipsAssembler:
             self._add_error(line_num, f".data cannot continue at 0x{address & 0xFFFFFFFF:08x}: static data lies between "
                                       f"0x{self.base_data_address:08x} and 0x{DATA_SEGMENT_LIMIT - 1:08x}", original_text)
 
-    def _enter_file(self, name):
-        """Goes on to a line of the named file. Every file starts in .text, as in MARS."""
-        if name != self._file:
-            self._file = name
+    def _enter_line(self, line):
+        """Goes on to a line, as the preprocessor or _parse_line gives it. Every file starts in .text, as in MARS."""
+        if line['filename'] != self._file:
             self.last_data = None
             self._enter_section(data=False)
+        self._point_at(line)
+
+    def _point_at(self, line):
+        """The errors that follow are about this line."""
+        self._file, self._place = line['filename'], in_macro(line)
 
     def _entry_point(self):
         """Where execution starts: main, when the program declares it .globl and it labels an
@@ -139,6 +145,7 @@ class MipsAssembler:
 
     def _add_error(self, line_num, message, instruction_text=""):
         """Adds an error in the current file, preventing duplicates for the same line/message."""
+        message += self._place
         if not any(err['line'] == line_num and err['message'] == message for err in self._errors_here()):
              logger.debug(f"Adding error: Line {line_num}, Msg: {message}, Text: '{instruction_text}'")
              error = {"line": line_num, "message": message, "text": instruction_text}
@@ -356,13 +363,13 @@ class MipsAssembler:
 
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
-            self._enter_file(line_obj['filename'])
+            self._enter_line(line_obj)
             line_num = line_obj['line_num']
             line = line_obj['text']
             parsed = self._parse_line(line, line_num)
             if not parsed: continue
             
-            parsed['filename'] = line_obj['filename']
+            parsed['filename'], parsed['macro'] = line_obj['filename'], line_obj.get('macro')
 
             # .half/.word/.float/.double are aligned to their natural size; labels move with them
             if (parsed["type"] == "directive" and self.in_data_segment and self.auto_align
@@ -478,7 +485,7 @@ class MipsAssembler:
             self.parsed_lines.append(parsed)
         self._check_strings_follow()
         for line_obj, names in declared:
-            self._file = line_obj['filename']
+            self._point_at(line_obj)
             for name in names:
                 if name not in self.symbol_table:
                     self._add_error(line_obj['line_num'], f"No label is called '{name}', so it cannot be declared with .globl", line_obj['text'])
@@ -492,7 +499,7 @@ class MipsAssembler:
             if parsed["type"] == "label_only":
                 continue
             if waiting and not parsed.get("goes_on"):
-                self._file = waiting["filename"]
+                self._point_at(waiting)
                 self._add_error(waiting["line_num"], f"{waiting['directive']} expects at least one double-quoted string", waiting["original_text"])
             empty = parsed.get("directive") in STRING_DIRECTIVES and not parsed["args"] and not parsed.get("goes_on")
             waiting = parsed if empty and not any(e["line"] == parsed["line_num"] and e.get("file") == parsed["filename"] for e in self.errors) else None
@@ -511,7 +518,7 @@ class MipsAssembler:
         # --- Pass 2a: Expand Pseudo Instructions, Calculate Final Addresses, Build Data Segment ---
         logger.debug("--- Pass 2a: Expanding Pseudo-instructions, Calculating Addresses, Building Data ---")
         for parsed_line in self.parsed_lines:
-            self._enter_file(parsed_line["filename"])
+            self._enter_line(parsed_line)
             line_num = parsed_line["line_num"]
             original_text = parsed_line["original_text"]
 
@@ -570,7 +577,7 @@ class MipsAssembler:
                     base_instr['address'] = self.current_address
                     base_instr['original_line_num'] = line_num # Keep track for errors
                     base_instr['original_text'] = original_text # Keep track for errors
-                    base_instr['filename'] = self._file
+                    base_instr['filename'], base_instr['macro'] = self._file, parsed_line['macro']
                     if i > 0: base_instr['label'] = None # Label only applies to first expanded instruction
 
                     base_instr_addr = self.current_address # Address of this base instruction
@@ -621,7 +628,7 @@ class MipsAssembler:
         for instr_details in final_instructions:
             if self.errors: break # Stop if errors detected
 
-            self._file = instr_details["filename"]
+            self._point_at(instr_details)
             line_num = instr_details["original_line_num"]
             original_text = instr_details["original_text"]
             instr = instr_details["instruction"]
@@ -828,7 +835,6 @@ class MipsAssembler:
         self.errors = []
         self.in_data_segment = False
         
-        from backend.isa.mips32.preprocessor import MipsPreprocessor
         preprocessor = MipsPreprocessor()
         
         if isinstance(payload, str):

@@ -77,7 +77,8 @@ Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, s
   - `docs/implementation_plan.md`
 - Sample programs and tests: `backend/tests/mips1.asm`, `backend/tests/mips2.asm` and the pytest suites in `backend/tests/`.
 - Example programs in `frontend/src/isa/mips32/examples.ts`.
-- There is no user research, testimonial, usage data or public deployment yet, and nothing should claim otherwise.
+- The public site: <https://opcodile.ironlegion88.workers.dev>, built from `main`.
+- There is no user research, testimonial or usage data yet, and nothing should claim otherwise.
 
 ## Product Principles
 

@@ -4,6 +4,8 @@
 
 **Write, run and look inside MIPS32 programs: the datapath, the pipeline, memory and caches, one step at a time.**
 
+**[Open Opcodile in your browser](https://opcodile.ironlegion88.workers.dev)**: nothing to install, no account.
+
 [![CI](https://github.com/ironLegion88/opcodile/actions/workflows/ci.yml/badge.svg)](https://github.com/ironLegion88/opcodile/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB?logo=python&logoColor=white)

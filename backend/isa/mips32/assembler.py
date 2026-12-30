@@ -250,8 +250,8 @@ class MipsAssembler:
         return strings
 
     def _directive_args(self, directive, text, line_num, original_line):
-        if directive in STRING_DIRECTIVES:
-            return self._parse_string_list(text, directive, line_num, original_line)
+        if directive in STRING_DIRECTIVES:      # without a string on this line, one may follow on the next
+            return self._parse_string_list(text, directive, line_num, original_line) if text else []
         if directive == '.globl':
             return text.replace(',', ' ').split()
         return split_operands(text)
@@ -260,7 +260,7 @@ class MipsAssembler:
         """Whether a line in .data holds values. MARS takes any line that starts with no instruction and no
         directive for that; names count only as values of a .word here, so that a misspelt instruction is
         reported as one."""
-        if word[0] in "\"'+-" or word[0].isdigit():
+        if re.match(r"[\"'+-]|\.?\d", word):
             return True
         return (self.last_data == ".word" and is_name(word) and word.lower() not in REAL and word.lower() not in PSEUDO_INSTRUCTIONS
                 and not any(is_register(op) or '(' in op for op in split_operands(rest)))
@@ -290,7 +290,7 @@ class MipsAssembler:
             word, rest = rest, ""                           # a string, which no line starts with
 
         # --- Check for Directive ---
-        if word.startswith('.'):
+        if word.startswith('.') and not word[1:2].isdigit():
             directive = word.lower()
             args = self._directive_args(directive, rest, line_num, original_line)
             if directive in DATA_VALUE_SIZE or directive in STRING_DIRECTIVES:
@@ -309,7 +309,7 @@ class MipsAssembler:
         # --- Values that go on with the last data directive ---
         if self.in_data_segment and self._is_data(word, rest):
             if self.last_data:
-                return {"type": "directive", "label": label, "directive": self.last_data,
+                return {"type": "directive", "label": label, "directive": self.last_data, "goes_on": True,
                         "args": self._directive_args(self.last_data, line, line_num, original_line),
                         "line_num": line_num, "original_text": original_line}
             self._add_error(line_num, "These values need a directive before them, such as .word", original_line)
@@ -444,8 +444,10 @@ class MipsAssembler:
                              if n == 0:
                                  # .align 0 turns off automatic alignment until the next .data, as in MARS
                                  self.auto_align = False
-                             else:
+                             elif -(-self.current_address >> n << n) <= DATA_SEGMENT_LIMIT:
                                  self._align_data(1 << n)
+                             else:
+                                 increment = 1 << n      # too far, which is reported below
                          except ValueError: self._add_error(line_num, f"Invalid alignment value for .align: {args[0]} (must be 0-31)", original_text)
                      else: self._add_error(line_num, ".align expects one argument (power of 2 exponent)", original_text)
                  # Add other directives (.float, .double) if needed
@@ -474,6 +476,7 @@ class MipsAssembler:
 
             # Store the parsed line info after processing (ensure this is done for all valid parsed types)
             self.parsed_lines.append(parsed)
+        self._check_strings_follow()
         for line_obj, names in declared:
             self._file = line_obj['filename']
             for name in names:
@@ -481,6 +484,18 @@ class MipsAssembler:
                     self._add_error(line_obj['line_num'], f"No label is called '{name}', so it cannot be declared with .globl", line_obj['text'])
         logger.debug("--- First Pass Complete ---")
 
+
+    def _check_strings_follow(self):
+        """Reports each .ascii or .asciiz that has no string, neither on its line nor on the next one."""
+        waiting = None
+        for parsed in self.parsed_lines + [{"type": "end"}]:
+            if parsed["type"] == "label_only":
+                continue
+            if waiting and not parsed.get("goes_on"):
+                self._file = waiting["filename"]
+                self._add_error(waiting["line_num"], f"{waiting['directive']} expects at least one double-quoted string", waiting["original_text"])
+            empty = parsed.get("directive") in STRING_DIRECTIVES and not parsed["args"] and not parsed.get("goes_on")
+            waiting = parsed if empty and not any(e["line"] == parsed["line_num"] and e.get("file") == parsed["filename"] for e in self.errors) else None
 
     def second_pass(self):
         """ Pass 2: Expand pseudo instructions, resolve labels, generate machine code and data segment. """
@@ -572,6 +587,9 @@ class MipsAssembler:
                  args = parsed_line["args"]
                  data = bytearray()
                  if directive in DATA_VALUE_SIZE:
+                     if parsed_line.get("goes_on") and is_name(args[0]) and args[0] not in self.symbol_table:
+                         self._add_error(line_num, f"'{args[0]}' is no instruction, and no label whose address could be stored here", original_text)
+                         continue
                      for val_str, count in map(_repeated, args):
                          encoded = self._encode_data_value(directive, val_str, line_num, original_text)
                          if encoded is not None:

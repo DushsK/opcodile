@@ -44,7 +44,7 @@ It runs in the browser with nothing to install. Unlike ISA-level simulators such
 
 Fixed constraints:
 
-- **MARS/SPIM compatible:** syscalls 1–17, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
+- **MARS/SPIM compatible:** syscalls 1–17, 30, 34–36 and 40–44, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
 - **One simulator, in Python:** it assembles and simulates inside the page, in a Web Worker, so the app needs no server and a program never leaves the browser. The same code runs behind Flask (REST and WebSockets) for development. The frontend reaches either through one interface and never simulates by itself.
 - **Free-tier hosting:** it must run on a free plan. The app is a static site, so any static host will do; Cloudflare is the one chosen, and nothing in the app depends on it.
 
@@ -77,7 +77,8 @@ Terminology: GPR, FPU (Coprocessor 1), CP0, PC, HI/LO, IF/ID/EX/MEM/WB, latch, s
   - `docs/implementation_plan.md`
 - Sample programs and tests: `backend/tests/mips1.asm`, `backend/tests/mips2.asm` and the pytest suites in `backend/tests/`.
 - Example programs in `frontend/src/isa/mips32/examples.ts`.
-- There is no user research, testimonial, usage data or public deployment yet, and nothing should claim otherwise.
+- The public site: <https://opcodile.ironlegion88.workers.dev>, built from `main`.
+- There is no user research, testimonial or usage data yet, and nothing should claim otherwise.
 
 ## Product Principles
 

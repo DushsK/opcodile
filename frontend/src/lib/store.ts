@@ -29,6 +29,8 @@ interface Store {
   assembledFor: string | null;
   problems: AsmProblem[];
   loadedFor: string | null;
+  /** The `seed` that the program was loaded with. */
+  loadedSeed: number | null;
 
   sim: SimState | null;
   prev: SimState | null;
@@ -37,6 +39,8 @@ interface Store {
   isa: string;
 
   breakpoints: number[];
+  /** The seed that every run of this program gets for its random numbers; null for another one in each run. */
+  seed: number | null;
   engineStatus: EngineStatus;
   busy: boolean;
   /** A change of configuration is taking long: the whole run so far is timed again. */
@@ -70,6 +74,8 @@ interface Store {
   restartEngine: () => void;
   setTheme: (t: Theme) => void;
   setInspector: (t: string) => void;
+  /** Whether every run of this program gets the same random numbers, and which. */
+  setSeed: (seed: number | null) => void;
   dismissNotice: () => void;
   openLink: (p: URLSearchParams) => Promise<void>;
 }
@@ -209,23 +215,24 @@ export const useStudio = create<Store>((set, get) => {
   const replaceWith = (next: Program) => {
     const present = programOf(get());
     if (isOwn(present) && present.source !== next.source) setReplaced(present);
-    set({ ...programOf(next), loadedFor: null });
+    set({ ...programOf(next), seed: null, loadedFor: null });
   };
 
   /** Loads an assembled program, or throws and leaves the machine as it was. */
   const loadProgram = async (r: AssembleResult, source: string): Promise<void> => {
     lostLink = null;
-    const s = await engine.load(r);
-    set({ loadedFor: source, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
+    const { seed } = get();
+    const s = await engine.load(r, seed);
+    set({ loadedFor: source, loadedSeed: seed, prev: null, ...machineOf(s), changeTick: get().changeTick + 1, notice: null, consoleUnread: false });
     await syncBreakpoints();
   };
 
   return {
     ...programOfExample(isaOf().examples[0]),
     replaced: null,
-    assembled: null, assembledFor: null, problems: [], loadedFor: null,
+    assembled: null, assembledFor: null, problems: [], loadedFor: null, loadedSeed: null,
     sim: null, prev: null, changeTick: 0, isa: isaOf().id,
-    breakpoints: [], engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
+    breakpoints: [], seed: null, engineStatus: { phase: 'starting' }, busy: false, applying: false, notice: null, consoleUnread: false,
     theme: 'light', inspector: 'registers',
 
     init: () => {
@@ -312,8 +319,9 @@ export const useStudio = create<Store>((set, get) => {
     })(),
 
     ensureLoaded: async () => {
-      const { loadedFor, sim } = get();
-      if (loadedFor === get().source && sim && sim.state !== 'idle') return true;
+      const { loadedFor, loadedSeed, seed, sim } = get();
+      const outdated = sim?.state === 'loaded' && loadedSeed !== seed; // a program that has begun keeps its seed to the end
+      if (loadedFor === get().source && sim && sim.state !== 'idle' && !outdated) return true;
       const r = get().assembledFor === get().source ? get().assembled : await get().assemble();
       if (!r) {
         // Without problems to point at, assemble() has already said what went wrong
@@ -418,6 +426,7 @@ export const useStudio = create<Store>((set, get) => {
       set({ theme: t });
     },
 
+    setSeed: (seed) => set({ seed }),
     setInspector: (t) => set({ inspector: t, consoleUnread: t === 'console' ? false : get().consoleUnread }),
     dismissNotice: () => set({ notice: null }),
 

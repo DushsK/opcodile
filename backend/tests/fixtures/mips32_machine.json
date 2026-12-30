@@ -121,6 +121,15 @@
     {"code": 14, "name": "read", "args": "$a0 = fd, $a1 = buffer, $a2 = length", "result": "$v0 = bytes read, 0 at the end, or -1", "input": "string"},
     {"code": 15, "name": "write", "args": "$a0 = fd, $a1 = buffer, $a2 = length", "result": "$v0 = bytes written, or -1", "input": null},
     {"code": 16, "name": "close", "args": "$a0 = fd", "result": "", "input": null},
-    {"code": 17, "name": "exit2", "args": "$a0 = exit code", "result": "", "input": null}
+    {"code": 17, "name": "exit2", "args": "$a0 = exit code", "result": "", "input": null},
+    {"code": 30, "name": "system_time", "args": "", "result": "$a0, $a1 = low and high word of the milliseconds since 1970", "input": null},
+    {"code": 34, "name": "print_hex", "args": "$a0 = integer, printed as 0x and 8 hexadecimal digits", "result": "", "input": null},
+    {"code": 35, "name": "print_binary", "args": "$a0 = integer, printed as 32 binary digits", "result": "", "input": null},
+    {"code": 36, "name": "print_unsigned", "args": "$a0 = integer, printed as unsigned decimal", "result": "", "input": null},
+    {"code": 40, "name": "set_seed", "args": "$a0 = number of the stream, $a1 = seed", "result": "", "input": null},
+    {"code": 41, "name": "random_int", "args": "$a0 = number of the stream", "result": "$a0 = any integer", "input": null},
+    {"code": 42, "name": "random_int_range", "args": "$a0 = number of the stream, $a1 = bound", "result": "$a0 = integer from 0 up to bound − 1", "input": null},
+    {"code": 43, "name": "random_float", "args": "$a0 = number of the stream", "result": "$f0 = float from 0 up to, not including, 1", "input": null},
+    {"code": 44, "name": "random_double", "args": "$a0 = number of the stream", "result": "$f0 = double from 0 up to, not including, 1", "input": null}
   ]
 }

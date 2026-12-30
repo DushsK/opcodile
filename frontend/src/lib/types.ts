@@ -96,6 +96,8 @@ export interface SimState {
   output: string;
   /** Characters printed before `output` that are no longer kept. */
   output_dropped?: number;
+  /** The seed of the run, once the program has drawn random numbers without a seed of its own. */
+  random_seed?: number;
   input_needed: boolean;
   memory_view: Record<string, number>;
   steps?: number;

@@ -21,6 +21,7 @@ class MachineBase:
     get_state and _peek_word(pc), the word at an address or 0. It has the attribute isa, and __init__ sets
         config, config_pending                  the timing model's configuration; whether it waits for the next load
         breakpoints, watchpoints                two sets, which a reset does not empty
+    The caller may set seed, which the next reset or load uses, and clock (see below).
     reset() sets the rest of what is used here:
         state, error_message, pc                "idle", None and the address of the first instruction
         memory                                  a dict of bytes by address; one that is missing is 0
@@ -36,6 +37,13 @@ class MachineBase:
     exec_trace holds the records that the timing model got, for replaying them with another configuration. Beyond
     MAX_RETAINED_TRACE of them it is emptied and exec_trace_truncated is set.
     """
+
+    seed = None         # of the random numbers that a program draws without a seed of its own; None: another in each run
+
+    @staticmethod
+    def clock():
+        """What a program that asks for the time gets: milliseconds since 1970."""
+        return time.time_ns() // 1_000_000
 
     # --- Configuration (timing model) ---
 

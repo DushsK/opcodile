@@ -314,6 +314,28 @@ describe('running', () => {
     expect(app().sim).toMatchObject({ state: 'running', steps: 0 });
   });
 
+  it('gives the program the same random numbers again if asked to, until another program is opened', async () => {
+    const { app, engine } = await openWith('only');
+    await app().run();
+    expect(engine.load).toHaveBeenLastCalledWith(expect.anything(), null);
+    engine.report({ state: 'finished', random_seed: 1234 });
+    app().setSeed(1234);
+    await app().run();
+    expect(engine.load).toHaveBeenLastCalledWith(expect.anything(), 1234);
+    app().setSource('other\nprogram');
+    await app().reset();
+    expect(engine.load).toHaveBeenLastCalledWith(expect.anything(), 1234); // still the same program, edited
+    app().setSeed(null); // it is loaded, but has not begun
+    await app().step();
+    expect(engine.load).toHaveBeenLastCalledWith(expect.anything(), null);
+    const loads = engine.load.mock.calls.length;
+    app().setSeed(7);
+    await app().step();
+    expect(engine.load).toHaveBeenCalledTimes(loads); // begun, so the seed waits for the next run
+    app().openExample(EXAMPLES[1].id);
+    expect(app().seed).toBeNull();
+  });
+
   it('is not running if the run could not start', async () => {
     const { app, engine, EngineError } = await openWith(THREE);
     engine.run.mockRejectedValueOnce(new EngineError('unreachable', 'No answer'));

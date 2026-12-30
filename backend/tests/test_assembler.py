@@ -509,6 +509,12 @@ def test_entry_point_is_a_global_main(assembler):
     assert result["entry_point"] == 0x00400004
 
 
+@pytest.mark.parametrize("section", [".text", ".data"])
+def test_an_unknown_directive_gives_one_message(assembler, section):
+    result = assembler.assemble(f"{section}\n.ktext\n")
+    assert [(e["line"], e["message"]) for e in result["errors"]] == [(2, "Unknown directive: '.ktext'")]
+
+
 @pytest.mark.parametrize("names", ["x y main", "x, y, main", "x, y\tmain"])
 def test_globl_declares_each_name(assembler, names):
     result = assembler.assemble(f".globl {names}\n.text\nx: nop\ny: nop\nmain: nop\n")
@@ -519,13 +525,22 @@ def test_globl_declares_each_name(assembler, names):
 
 @pytest.mark.parametrize("code", [
     "helper: jr $ra\nmain: li $v0, 10\nsyscall\n",                          # main is not global
-    ".globl main\nli $v0, 10\nsyscall\n",                                   # no main label
     ".globl main\n.data\nmain: .word 1\n.text\nli $v0, 10\nsyscall\n",       # main is data
 ])
 def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler, code):
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+@pytest.mark.parametrize("source, line, name", [
+    (".globl mian\nmain: li $v0, 10\nsyscall", 1, "mian"),
+    ("main: nop\n.globl main, x+4", 2, "x+4"),
+    ("nop\n.globl $t0", 2, "$t0"),
+])
+def test_globl_needs_the_name_of_a_label(assembler, source, line, name):
+    errors = assembler.assemble(source)["errors"]
+    assert [(e["line"], e["message"]) for e in errors] == [(line, f"No label is called '{name}', so it cannot be declared with .globl")]
 
 
 # What MARS 4.5 prints for `li $a0, N` and `lw $a0, x` with `x: .word N`
@@ -541,10 +556,130 @@ def test_numbers_are_read_as_mars_reads_them(assembler, text, value):
     assert result["data_segment"] == expected["data_segment"] == (value & 0xFFFFFFFF).to_bytes(4, "little").hex() + 3 * "05000000"
 
 
-@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 5", "\u0665"])
+@pytest.mark.parametrize("text", ["0b11", "0o17", "1_000", "-08", "+09", "0x", "0x1_0", "--5", "5 - 5", "\u0665"])
 def test_what_mars_does_not_read_as_a_number_is_an_error(assembler, text):
     for line in (f"li $a0, {text}", f"addi $a0, $a0, {text}", f".data\n.word {text}", f".data\n.byte {text}"):
         assert errors_of(assembler, line), line
+
+
+# What MARS 4.5 makes of lines without commas, with too many, and with names that hold dots and dollar signs
+MARS_LINE_ENCODINGS = [
+    ("add $t1 $t0 $t0\nli $v0 4", "01084820 24020004"),
+    ("li, $t0, 5\nadd,, $t0,,$t1,$t2,\n, li $t0 5", "24080005 012a4020 24080005"),
+    ("li $t0 -5\naddi $t0 $t0 -5\naddi $t0 $t0 +5", "2408fffb 2108fffb 21080005"),
+    ("li $t0 'a'\nli $t0 ' '\nli $t0 ','", "24080061 24080020 2408002c"),
+    ("sw $t0 ($sp)\nsw $t0 4 ($sp)\nsw $t0 -4 ( $sp )\nsw $t0, ($sp)", "afa80000 afa80004 afa8fffc afa80000"),
+    ("s.s $f0 ($sp)\nc.lt.s $f0 $f1", "e7a00000 4601003c"),
+    ("sll $t0 $t1 4\nsllv $t0 $t1 $t2\njalr $ra $t0\nmfc0 $t0 $12", "00094100 01494004 0100f809 40086000"),
+    (".data\nx: .word 1\n.text\nlw $t0, x + 4\nlw $t0 x +4\nlw $t0 x+ 4", "3c011001 8c280004 3c011001 8c280004 3c011001 8c280004"),
+    (".data\nx: .word 1\n.text\nlw $t0 x + 4 ($t1)\nlw $t0 x( $t1 )", "3c011001 00290821 8c280004 3c011001 00290821 8c280000"),
+    (".data\nx: .word 1\n.text\nlw $t0, x+-4($t1)\nla $t0 x + -4\nlw $t0, x+'a'", "3c011001 00290821 8c28fffc 3c011000 3428fffc 3c011001 8c280061"),
+    ("main :\nb main\nend  : nop\n b  end", "0401ffff 00000000 0401fffe"),
+    ("a.b: nop\nbeq $t0 $t1 a.b\nbnez $t0 a.b\nj a.b", "00000000 1109fffe 1500fffd 08100000"),
+    ("$L: nop\nj $L\nbeq $0 $0 $L\nblt $t0 $t1 $L", "00000000 08100000 1000fffd 0109082a 1420fffb"),
+    (".data\n.L1: .word 1\n$32: .word 1\n.text\nlw $t0 .L1\nla $t0, $32", "3c011001 8c280000 3c011001 34280004"),
+    ("\u00e9t\u00e9: nop\nj \u00e9t\u00e9", "00000000 08100000"),
+    (".eqv my.size 5\n.eqv $size 6\n.eqv .n 7\n.eqv size 8\nli $t0, my.size\nli $t0 $size\nli $t0 .n\nli $t0 size", "24080005 24080006 24080007 24080008"),
+    (".eqv OFF -4\n.data\nx: .word 1\n.text\nlw $t0, x+OFF", "3c011001 8c28fffc"),
+    (".data\nx: .word 1\n.text\nlw $t0,4,($sp)\nlw $t0,(,$sp,)\nlw $t0, x+4,($t1)\nlw $t0, x+' '", "8fa80004 8fa80000 3c011001 00290821 8c280004 3c011001 8c280020"),
+    ("x: ,\n,\nnop\n.eqv, N, 5\n, .eqv M 6\nli $t0 N\nli $t0 M", "00000000 24080005 24080006"),
+]
+
+
+@pytest.mark.parametrize("source, words", MARS_LINE_ENCODINGS)
+def test_lines_are_taken_apart_as_mars_does(assembler, source, words):
+    result = assembler.assemble(source)
+    assert not result["errors"], result["errors"]
+    assert [word["hex"][2:] for word in result["machine_code"]] == words.split()
+
+
+def test_data_values_need_no_commas(assembler):
+    given = ".data\n.word 1 -2 +3\n.byte 1,2 3,\n.word 'a' 'b' 0 : 2\n.float 1.5 -2.5e-1 1e+2\n.asciiz\"a b\"\n.word x -4, x, -4"
+    plain = ".data\n.word 1, -2, 3\n.byte 1, 2, 3\n.word 97, 98, 0:2\n.float 1.5, -2.5e-1, 1e+2\n.asciiz \"a b\"\n.word x-4\n.word x\n.word -4"
+    result, expected = (assembler_.assemble(text + "\nx: .word 7") for assembler_, text in ((assembler, given), (MipsAssembler(), plain)))
+    assert not result["errors"], result["errors"]
+    assert result["data_segment"] == expected["data_segment"]
+
+
+# What MARS 4.5 has in memory for these lines of .data, from 0x10010000 on
+MARS_STRING_DATA = [
+    (r'.ascii "\a|\v|\x41|\101|\q"', "61 7c 76 7c 78 34 31 7c 31 30 31 7c 71"),
+    (r'.ascii "\n|\t|\0|\\|\r|\b|\f|\"|\'"', "0a 7c 09 7c 00 7c 5c 7c 0d 7c 08 7c 0c 7c 22 7c 27"),
+    (r'.ascii "\0123" "\u0041" "\N" "a\8"', "00 31 32 33 75 30 30 34 31 4e 61 38"),
+    ('.ascii "\u00e9\u00ff"', "e9 ff"),
+]
+MARS_DATA = MARS_STRING_DATA + [
+    ("m: .word 1, 2,\n 3, 4", "01 00 00 00 02 00 00 00 03 00 00 00 04 00 00 00"),
+    ("m: .word 1\n# c\n\n 3 -4 # d\n'a'", "01 00 00 00 03 00 00 00 fc ff ff ff 61 00 00 00"),
+    ("m: .byte 1 2\n3\n.word 5\n6", "01 02 03 00 05 00 00 00 06 00 00 00"),
+    ("m: .word 1\nn: .word m\nm, n", "01 00 00 00 00 00 01 10 00 00 01 10 04 00 01 10"),
+    ('m: .asciiz "ab"\nx: "cd"\n.word x', "61 62 00 63 64 00 00 00 03 00 01 10"),
+    ("m: .word 1\n.text\nnop\n.data\n.globl m\n.align 3\n2", "01 00 00 00 00 00 00 00 02 00 00 00"),
+    ("m: .byte 1\n.align 0\n.word 2\n3", "01 02 00 00 00 03 00 00 00"),
+    ("m: .word\n 5, 6", "05 00 00 00 06 00 00 00"),
+    (".float 1.5f, 2.5F, 1d, 3D, 1e3f", "00 00 c0 3f 00 00 20 40 00 00 80 3f 00 00 40 40 00 00 7a 44"),
+    (".double 1.5d", "00 00 00 00 00 00 f8 3f"),
+    (".float 1.5\n.5, 2", "00 00 c0 3f 00 00 00 3f 00 00 00 40"),
+    ('.asciiz\n# next\nx:\n"ab"', "61 62 00"),
+    (r".byte '\101', '\b', '\f', '\0', '\n', '\377'", "41 08 0c 00 0a ff"),
+]
+
+
+@pytest.mark.parametrize("lines, stored", MARS_DATA)
+def test_data_is_stored_as_mars_stores_it(assembler, lines, stored):
+    result = assembler.assemble(f".data\n{lines}\n")
+    assert not result["errors"], result["errors"]
+    assert bytes.fromhex(result["data_segment"]) == bytes.fromhex(stored)
+
+
+def test_align_reaches_as_far_as_the_data_segment(assembler):
+    result = assembler.assemble(".data\n.byte 1\n.align 15\nx: .word x")
+    assert not result["errors"] and result["data_segment"][-8:] == "00800110"
+    assert errors_of(assembler, ".data\n.align 22\nx: .byte 1") == ["This .byte goes past the end of the data segment (0x103fffff)"]
+
+
+@pytest.mark.parametrize("lines, message", [
+    ("5, 6", "These values need a directive before them, such as .word"),
+    (".word 1\n.space 4\n2", "These values need a directive before them, such as .word"),
+    (".word 1\nli $t0, 5", "Instructions not allowed in .data segment"),
+    (".word 1\nlii $t0, 5", "Instructions not allowed in .data segment"),
+    (".word 1\nfoo", "'foo' is no instruction, and no label whose address could be stored here"),
+    (".word 1\nmain: jall foo", "'jall' is no instruction, and no label whose address could be stored here"),
+    (".align 31\na: .word 1\nb: .word 2", "This .align goes past the end of the data segment (0x103fffff)"),
+    (".asciiz\n.word 1", ".asciiz expects at least one double-quoted string"),
+    ('.word 1\n.ascii\nx: ', ".ascii expects at least one double-quoted string"),
+    (".byte 1\nfoo", "Instructions not allowed in .data segment"),
+    ('.ascii "\u015f"', "'\u015f' does not fit in a byte: strings hold ASCII and letters such as \u00e9, up to U+00FF"),
+    (".byte '\\400'", "Invalid value for .byte: ''\\400''"),
+])
+def test_lines_of_data_that_say_what_is_wrong(assembler, lines, message):
+    assert errors_of(assembler, ".data\n" + lines) == [message]
+
+
+def test_values_do_not_go_on_from_one_file_to_the_next(assembler):
+    files = [{"filename": "a.s", "content": ".data\n.word 1"}, {"filename": "b.s", "content": ".data\n2"}]
+    assert [(e["file"], e["line"]) for e in assembler.assemble(files)["errors"]] == [("b.s", 2)]
+
+
+def test_letters_beyond_ascii_are_printed(assembler):
+    from backend import tracer
+    machine = tracer.load('.data\nx: .asciiz "\u00e9t\u00e9"\n.text\nla $a0, x\nli $v0, 4\nsyscall\nli $v0, 10\nsyscall')
+    assert sum(1 for _ in tracer.retire(machine, [], 100)) and machine.persistent_output == "\u00e9t\u00e9"
+
+
+@pytest.mark.parametrize("line, message", [
+    ("$t0: nop", "Unknown instruction: '$t0:'"),
+    ("$f1: nop", "Unknown instruction: '$f1:'"),
+    (".word: nop", "Unknown directive: '.word:'"),
+    (".5: nop", "Unknown instruction: '.5:'"),
+    ("$t0: .eqv N 5", "Unknown instruction: '$t0:'"),
+    ('"abc"', "Unknown instruction: '\"abc\"'"),
+    ("li $t0 5 6", "Invalid operands for pseudo-instruction 'li'"),
+    ("addi $t0 $t0 - 5", "Incorrect operand count for 'addi'. Expected 3, got 4."),
+    ("lw $t0, $t1", "Invalid memory operand format: '$t1'. Expected a label, a constant or 'offset($reg)'"),
+])
+def test_names_and_spaces_that_mars_refuses_too(assembler, line, message):
+    assert message in errors_of(assembler, line)
 
 
 def test_leading_zeros_in_offsets_and_counts(assembler):
@@ -568,7 +703,7 @@ def test_space_and_align_take_any_number(assembler, line, address):
     (".space -4", "Invalid size for .space: -4"), (".space n", "Invalid size for .space: n"),
     (".space", ".space expects one argument (size in bytes)"),
     (".space 4, 5", ".space expects one argument (size in bytes)"),
-    (".align -1", "Invalid alignment value for .align: -1 (must be 0-14)"),
+    (".align -1", "Invalid alignment value for .align: -1 (must be 0-31)"),
 ])
 def test_space_and_align_refuse_other_operands(assembler, line, message):
     assert errors_of(assembler, f".data\na: .byte 1\n{line}\nb: .byte 7") == [message]

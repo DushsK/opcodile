@@ -17,6 +17,7 @@ from backend.isa.mips32.semantics import (
     DISPATCH, AddressError, EXC_ADEL, EXC_ADES, EXC_SYSCALL, EXC_RI, to_signed_32, unimplemented,
 )
 from backend.machine import MASK32, MAX_RETAINED_TRACE, MachineBase
+from backend.random_streams import RandomStreams
 from backend.timing_model import CACHE_LIMIT, TimingModel, default_config
 from backend.trace import RetireRecord
 from backend.vfs import STDERR, STDIN, STDOUT, VirtualFileSystem
@@ -83,6 +84,7 @@ class MipsSimulator(MachineBase):
         self.current_delta = None
 
         self.vfs = VirtualFileSystem()
+        self.random = RandomStreams(self.seed)
         self.coproc0 = MipsCoproc0()
         self.fpu = MipsFPU()
         # General Purpose Registers (GPRs) initialized to 0
@@ -475,6 +477,8 @@ class MipsSimulator(MachineBase):
             self.coproc0.registers = dict(delta["cp0"])
         if "files" in delta:
             self.vfs.restore(delta["files"])
+        if "random" in delta:
+            self.random.undo(delta["random"])
 
         if delta.get("timing") is not None:
             self.timing.undo(delta["timing"])
@@ -644,6 +648,12 @@ class MipsSimulator(MachineBase):
             self.current_delta.setdefault("files", self.vfs.snapshot())
         return self.vfs
 
+    def _random(self, stream):
+        """The random numbers, about to change this stream: keeps what it was in the undo delta first."""
+        if self.current_delta is not None:
+            self.current_delta["random"] = self.random.token(stream)
+        return self.random
+
     def _store_bytes(self, address, data):
         """Stores a syscall's data byte by byte, with one undo entry for the whole block. Raises
         AddressError at the first bad address, after storing the bytes before it."""
@@ -720,6 +730,33 @@ class MipsSimulator(MachineBase):
                  char_val = self.registers[4] & 0xFF # Lower byte
                  output_char = chr(char_val); self._print(output_char)
                  logger.info(f"Syscall print_char: '{output_char}' (ASCII {char_val})")
+            elif syscall_code == 30: # system_time ($a0 = low word, $a1 = high word)
+                 now = self.clock()
+                 self._set_register(4, now)
+                 self._set_register(5, now >> 32)
+            elif syscall_code == 40: # set_seed (stream in $a0, seed in $a1)
+                 stream, seed = to_signed_32(self.registers[4]), to_signed_32(self.registers[5])
+                 self._random(stream).start(stream, seed)
+            elif syscall_code == 41: # random_int (stream in $a0)
+                 stream = to_signed_32(self.registers[4])
+                 self._set_register(4, self._random(stream).word(stream))
+            elif syscall_code == 42: # random_int_range (stream in $a0, bound in $a1)
+                 stream, bound = to_signed_32(self.registers[4]), to_signed_32(self.registers[5])
+                 if bound <= 0:
+                     self._raise_exception(EXC_SYSCALL, "Upper bound of range cannot be negative (syscall 42)")
+                 self._set_register(4, self._random(stream).below(stream, bound))
+            elif syscall_code == 43: # random_float (stream in $a0) -> $f0
+                 stream = to_signed_32(self.registers[4])
+                 self._set_fpr(0, float_to_bits32(self._random(stream).single(stream)))
+            elif syscall_code == 44: # random_double (stream in $a0) -> $f0/$f1
+                 stream = to_signed_32(self.registers[4])
+                 self._set_fpr_double(0, self._random(stream).double(stream))
+            elif syscall_code == 34: # print_hex ($a0)
+                 self._print(f"0x{self.registers[4] & 0xFFFFFFFF:08x}")
+            elif syscall_code == 35: # print_binary ($a0)
+                 self._print(f"{self.registers[4] & 0xFFFFFFFF:032b}")
+            elif syscall_code == 36: # print_unsigned ($a0)
+                 self._print(str(self.registers[4] & 0xFFFFFFFF))
             elif syscall_code == 17: # exit2 (with exit code in $a0)
                  self.state = "finished"; self.exit_code = to_signed_32(self.registers[4])
                  self.termination_reason = f"Program exited via syscall 17 with code {self.exit_code}."
@@ -953,6 +990,8 @@ class MipsSimulator(MachineBase):
         state_data["config"] = copy.deepcopy(self.config)
         if self.config_pending: # The timing above is still that of the configuration before
             state_data["config_pending"] = True
+        if self.random.seed_used: # The program drew numbers without a seed of its own
+            state_data["random_seed"] = self.random.seed
         # Add termination reason only if finished
         if self.state == "finished":
             state_data["termination_reason"] = self.termination_reason

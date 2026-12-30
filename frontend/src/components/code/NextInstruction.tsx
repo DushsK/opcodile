@@ -10,7 +10,7 @@ export default function NextInstruction() {
   const { formatName, rtl, language } = useIsa();
   const { decoded, pc, pcLine, sourceLines, sim, ended } = useMachine();
   const asWritten = pcLine ? statement(sourceLines[pcLine - 1] ?? '', language) : null;
-  const expanded = decoded && asWritten && asWritten.split(/\s+/)[0] !== decoded.mnemonic;
+  const expanded = decoded && asWritten && asWritten.split(/[\s,]+/)[0] !== decoded.mnemonic;
   const stopped = ended && sim?.state === 'error';
 
   let heading: React.ReactNode;

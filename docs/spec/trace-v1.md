@@ -72,6 +72,8 @@ The header holds all an engine needs to run the program itself. No assembler is 
 | `reset.gpr`, `reset.fpr`, `reset.cp0` | registers that do not start at 0. Everything else does, including HI, LO and the FP condition flag |
 | `reset.brk` | where the heap starts: the address the first `sbrk` returns |
 | `input` | optional: the lines typed at the console, without their line ends, in order |
+| `seed` | optional: the seed of the run, a number from −2³¹ to 2³¹ − 1, for random numbers without a seed of the program's own. 0 if missing |
+| `time` | optional: the milliseconds since 1970 that the first `system_time` syscall returns. 0 if missing. Each later one returns 1 more |
 | `source` | optional and informative: where the program came from |
 
 ### Record
@@ -208,19 +210,25 @@ Each row names programs in [`conformance/mips32/programs/`](../../conformance/mi
 
 | Case | Behaviour | Shown by |
 |---|---|---|
-| Services | 1 to 17; any other number raises exception 8. *MARS has more,* from 30 up | `exceptions_handled`, `error_syscall` |
+| Services | 1 to 17, 30, 34 to 36 and 40 to 44; any other number raises exception 8. *MARS has more,* from 31 up | `exceptions_handled`, `error_syscall` |
 | Input the service cannot read | *differs from MARS,* which stops the program. It is refused and the service waits for another line | `input_refused` |
 | Numbers typed | what Java's `Integer.parseInt` and `Double.parseDouble` accept, after dropping characters up to U+0020 at both ends. So an integer may use the digits of any script, a floating-point number only 0 to 9 | `console_input`, `input_refused` |
 | `read_string` (8) | at most `$a1` − 1 characters, a line feed if there is room, then a zero byte. With `$a1` = 1 only the zero byte, with less nothing | `console_input` |
 | Input characters beyond U+00FF | the low 8 bits are stored | `input_refused` |
 | `read_char` (12) | the first character of the line | `console_input`, `input_refused` |
 | `print_int` (1) | signed decimal | `console_output` |
+| `print_hex` (34), `print_binary` (35), `print_unsigned` (36) | `0x` and 8 lower-case hexadecimal digits; 32 binary digits; unsigned decimal | `console_output` |
 | `print_float` (2), `print_double` (3) | as Java's `Float.toString` and `Double.toString`: the shortest digits that identify the value, at least one after the point, plain for magnitudes from 10⁻³ up to 10⁷ and otherwise as `1.5E10`; also `NaN`, `Infinity` and `-Infinity` | `console_output` |
 | `print_char` (11) | the low 8 bits of `$a0` | `console_output` |
 | `print_string` (4) | up to the zero byte. If the string runs into inaccessible memory, the characters before that are printed and then exception 4 is raised | `console_output`, `syscall_exceptions` |
 | `sbrk` (9) | returns the old end of the heap and rounds the new one up to a multiple of 4. A negative amount, or an end at or beyond `0x10400000`, raises exception 8 | `heap`, `syscall_exceptions` |
 | Bad buffer in `read_string` or `read` | the bytes before the bad address are stored, then exception 5 is raised. `read` has written `$v0` by then | `syscall_exceptions` |
 | Bad buffer in `write`, bad name in `open` | exception 4, and nothing is written, opened or returned | `syscall_exceptions` |
+| `system_time` (30) | the milliseconds since 1970, the low word in `$a0` and the high word in `$a1`. In a trace they start from `time` in the header | `random_unseeded` |
+| Random numbers (40 to 44) | those of Java's `java.util.Random`, from any number of streams; `$a0` holds the stream's number. A stream is a 48-bit number `s`. `set_seed` (40) sets it to `$a1`, as a signed number, XOR `0x5DEECE66D`, modulo 2⁴⁸. `next(b)` sets `s` to (`s` × `0x5DEECE66D` + 11) modulo 2⁴⁸ and gives its upper `b` bits | `random_numbers` |
+| `random_int` (41), `random_int_range` (42) | `next(32)`, in `$a0`. Below a bound `n` in `$a1`: `r` = `next(31)`; if `n` is a power of two, `n` × `r` / 2³¹, rounded down; otherwise `r` modulo `n`, where an `r` with `r` − `r` modulo `n` + `n` − 1 ≥ 2³¹ is drawn again. A bound of 0 or less raises exception 8 | `random_numbers`, `error_random_bound` |
+| `random_float` (43), `random_double` (44) | `next(24)` / 2²⁴ in `$f0`; (`next(26)` × 2²⁷ + `next(27)`) / 2⁵³ in `$f0` and `$f1` | `random_numbers` |
+| A stream without a seed | *differs from MARS,* where it starts from the time of the day. Stream `i`, as a signed number, starts as if `set_seed` had been given `seed` of the header + `i` × `0x9E3779B97F4A7C15` | `random_unseeded` |
 | Files (13 to 16) | in memory, empty when the program starts. Descriptors 0 to 2 are the console and at most 32 are open; *MARS crashes* when a program asks for more. `open` takes flags 0, 1 and 9 and returns the lowest free descriptor, or −1, which it also returns for a name that is already open. It keeps the descriptor in use even when the file to read does not exist | `files`, `many_files` |
 | `read` (14) from descriptor 0 | takes a line and its line feed; what does not fit is left for the next `read`. *MARS* reads piped input without regard to lines | `console_as_a_file` |
 | Negative length in 14 or 15 | returns −1. *MARS crashes* | `console_as_a_file` |

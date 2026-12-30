@@ -405,43 +405,43 @@ def split_arguments(text):
 def split_operands(text):
     """The operands of an instruction or a directive. A space separates them like a comma, as in MARS, except
     inside quotes and parentheses, around the sign of label + 4, around the colon of 0 : 10, and before a
-    parenthesis that belongs to an offset: 4 ($sp) is one operand, $t0 ($sp) are two."""
-    return [operand for part in split_arguments(text) for operand in _split_at_spaces(part)]
-
-
-def _split_at_spaces(text):
-    operands, start, quote, escaped, depth = [], 0, None, False, 0
-    for i, ch in enumerate(text):
+    parenthesis that belongs to an offset: 4 ($sp) is one operand, $t0 ($sp) are two. A comma separates
+    wherever a space does, and before a sign too: x, -4 are two."""
+    operands, current, quote, escaped, depth, comma = [], "", None, False, 0, False
+    for ch in text:
+        if not quote and (ch.isspace() or ch == ','):
+            comma = comma or ch == ','
+            current += " "
+            continue
+        if not quote and current.endswith(" "):
+            before = current.rstrip()
+            if before and depth <= 0 and not (ch == '(' and not is_register(before) or not comma and _joined(before, ch)):
+                operands.append(before)
+                current = ""
+            current = current if before else ""
+            comma = False
+        current += ch
         if quote:
             if escaped: escaped = False
             elif ch == '\\': escaped = True
             elif ch == quote: quote = None
         elif ch in "'\"":
             quote = ch
-        elif ch == '(':
-            depth += 1
-        elif ch == ')':
-            depth -= 1
-        elif ch.isspace() and depth <= 0:
-            before, after = text[start:i].strip(), text[i:].lstrip()[0]        # text ends in no space
-            if before and not _joined(before, after):
-                operands.append(before)
-                start = i
-    return operands + [text[start:].strip()]
+        elif ch in "()":
+            depth += 1 if ch == '(' else -1
+    return operands + [current.rstrip()] if current.strip() else operands
 
 
 def _joined(before, after):
     """Whether what stands before a space and the character after it are parts of one operand."""
     if before[-1] == ':' or after == ':':
         return True
-    if after == '(':
-        return not is_register(before)
     m = _NAME_AND_SIGN.fullmatch(before)
     return bool(m) and is_name(m.group(1)) and (before[-1] in '+-' or after in '+-')
 
 
 _ADDRESS_OPERAND = re.compile(r'^(.*?)\s*\(\s*(\$\w+)\s*\)$')
-_LABEL_EXPRESSION = re.compile(rf"({NAME})\s*(?:([+-])\s*(\S+))?")
+_LABEL_EXPRESSION = re.compile(rf"({NAME})\s*(?:([+-])\s*('(?:\\.|[^\\'])'|\S+))?")
 
 
 def _split_address(text):

@@ -168,6 +168,11 @@ def test_macro_arguments_are_put_in_as_written(call, text):
         assert not result["errors"] and bytes.fromhex(result["data_segment"]) == text + b"\0"
 
 
+def test_a_macro_parameter_is_no_part_of_a_longer_name():
+    lines = MipsPreprocessor().preprocess([{"content": "%macro m(a, n)\nli $a, n\nj .a\nj done.n\n%end_macro\nm(t0, 5)"}])
+    assert [line["text"] for line in lines] == ["li $t0, 5", "j .a", "j done.n"]
+
+
 def test_macro_arguments_may_have_the_names_of_parameters():
     lines = MipsPreprocessor().preprocess([{"content": "%macro two(x, y)\nadd $t0, x, y\n%end_macro\ntwo(y, x)"}])
     assert [line["text"] for line in lines] == ["add $t0, y, x"]

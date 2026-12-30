@@ -270,6 +270,10 @@ class MipsAssembler:
 
         # The first word ends at a space, a comma or a string; commas around it count as spaces, as in MARS
         word, rest = re.match(r'[\s,]*([^\s,"]*)[\s,]*(.*)', line, re.DOTALL).groups()
+        if not word:
+            if not rest:                                    # nothing but commas
+                return {"type": "label_only", "label": label, "line_num": line_num, "original_text": original_line} if label else None
+            word, rest = rest, ""                           # a string, which no line starts with
 
         # --- Check for Directive ---
         if word.startswith('.'):

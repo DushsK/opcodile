@@ -6,7 +6,7 @@ from backend.isa.mips32.dialect import NAME, is_name, split_arguments
 
 logger = logging.getLogger(__name__)
 
-_EQV_RE = re.compile(rf'^\s*(?:{NAME}\s*:\s*)?\.eqv(?:\s+(.*))?$', re.IGNORECASE)
+_EQV_RE = re.compile(rf'^\s*(?:({NAME})\s*:)?[\s,]*\.eqv(?:[\s,]+(.*))?$', re.IGNORECASE)
 _EQV_OPERANDS_RE = re.compile(r'^([^\s,]+)\s*,?\s*(.*)$')
 _LABEL_RE = re.compile(rf'^\s*({NAME})\s*:\s*(.*)')
 _NAME_RE = re.compile(NAME)
@@ -80,8 +80,8 @@ class MipsPreprocessor:
                 symbols, filename = {}, line_obj['filename']
             text = line_obj['text']
             m = _EQV_RE.match(_strip_comment(text))
-            if m:
-                self._define_eqv((m.group(1) or '').strip(), symbols, line_obj)
+            if m and (m.group(1) is None or is_name(m.group(1))):
+                self._define_eqv((m.group(2) or '').strip(), symbols, line_obj)
                 out.append({**line_obj, 'text': ''})
                 continue
             if symbols:
@@ -242,7 +242,8 @@ class MipsPreprocessor:
                     continue
                     
                 arg_map = dict(zip(macro_def["args"], call_args))
-                names = re.compile(r'\b(?:' + '|'.join(map(re.escape, arg_map)) + r')\b') if arg_map else None
+                # Whole names: a parameter n is no part of the label done.n, but it is of the register $n
+                names = re.compile(r'(?<![\w.])(?:' + '|'.join(map(re.escape, arg_map)) + r')(?![\w.$])') if arg_map else None
                 
                 self._macro_lines += len(macro_def["body"])
                 if self._macro_lines > MAX_MACRO_LINES:

@@ -572,6 +572,8 @@ MARS_LINE_ENCODINGS = [
     ("\u00e9t\u00e9: nop\nj \u00e9t\u00e9", "00000000 08100000"),
     (".eqv my.size 5\n.eqv $size 6\n.eqv .n 7\n.eqv size 8\nli $t0, my.size\nli $t0 $size\nli $t0 .n\nli $t0 size", "24080005 24080006 24080007 24080008"),
     (".eqv OFF -4\n.data\nx: .word 1\n.text\nlw $t0, x+OFF", "3c011001 8c28fffc"),
+    (".data\nx: .word 1\n.text\nlw $t0,4,($sp)\nlw $t0,(,$sp,)\nlw $t0, x+4,($t1)\nlw $t0, x+' '", "8fa80004 8fa80000 3c011001 00290821 8c280004 3c011001 8c280020"),
+    ("x: ,\n,\nnop\n.eqv, N, 5\n, .eqv M 6\nli $t0 N\nli $t0 M", "00000000 24080005 24080006"),
 ]
 
 
@@ -583,8 +585,8 @@ def test_lines_are_taken_apart_as_mars_does(assembler, source, words):
 
 
 def test_data_values_need_no_commas(assembler):
-    given = ".data\n.word 1 -2 +3\n.byte 1,2 3,\n.word 'a' 'b' 0 : 2\n.float 1.5 -2.5e-1 1e+2\n.asciiz\"a b\"\n.word x -4"
-    plain = ".data\n.word 1, -2, 3\n.byte 1, 2, 3\n.word 97, 98, 0:2\n.float 1.5, -2.5e-1, 1e+2\n.asciiz \"a b\"\n.word x-4"
+    given = ".data\n.word 1 -2 +3\n.byte 1,2 3,\n.word 'a' 'b' 0 : 2\n.float 1.5 -2.5e-1 1e+2\n.asciiz\"a b\"\n.word x -4, x, -4"
+    plain = ".data\n.word 1, -2, 3\n.byte 1, 2, 3\n.word 97, 98, 0:2\n.float 1.5, -2.5e-1, 1e+2\n.asciiz \"a b\"\n.word x-4\n.word x\n.word -4"
     result, expected = (assembler_.assemble(text + "\nx: .word 7") for assembler_, text in ((assembler, given), (MipsAssembler(), plain)))
     assert not result["errors"], result["errors"]
     assert result["data_segment"] == expected["data_segment"]
@@ -595,6 +597,8 @@ def test_data_values_need_no_commas(assembler):
     ("$f1: nop", "Unknown instruction: '$f1:'"),
     (".word: nop", "Unknown directive: '.word:'"),
     (".5: nop", "Unknown directive: '.5:'"),
+    ("$t0: .eqv N 5", "Unknown instruction: '$t0:'"),
+    ('"abc"', "Unknown instruction: '\"abc\"'"),
     ("li $t0 5 6", "Invalid operands for pseudo-instruction 'li'"),
     ("addi $t0 $t0 - 5", "Incorrect operand count for 'addi'. Expected 3, got 4."),
     ("lw $t0, $t1", "Invalid memory operand format: '$t1'. Expected a label, a constant or 'offset($reg)'"),

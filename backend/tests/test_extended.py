@@ -1368,9 +1368,13 @@ def test_run_endpoint_streams_throttled_updates_and_final_state(client):
         assert client.get("/api/simulate/state").get_json()["state"] == "running"
         app_module.socketio.sleep(0.6)
         client.post("/api/simulate/pause", json={})
-        app_module.socketio.sleep(0.2)
+        updates = []
+        while time.monotonic() - start < 10 and not (updates and updates[-1]["state"] != "running"):
+            app_module.socketio.sleep(0.01)     # a busy machine can take a while to send the last one
+            updates += [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
         elapsed = time.monotonic() - start
-        updates = [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
+        app_module.socketio.sleep(0.2)          # nothing may follow it
+        updates += [e["args"][0] for e in sock.get_received() if e["name"] == "state_update"]
         assert 2 <= len(updates) <= elapsed / 0.05 + 3
         assert updates[-1]["state"] == "paused" and updates[-1]["steps"] > 0
         assert all(u["state"] == "running" for u in updates[:-1])

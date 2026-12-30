@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Records, checks and compares execution traces (docs/spec/trace-v1.md).
 
-    python tools/traces.py run FILE [--input FILE] [--limit N] [--out FILE]   the trace of a program
+    python tools/traces.py run FILE [--input FILE] [--limit N] [--seed N] [--time N] [--out FILE]   the trace of a program
     python tools/traces.py diff EXPECTED ACTUAL [--strict]                    where two traces part
     python tools/traces.py check [NAME ...]                                   compare with the reference traces
     python tools/traces.py update [NAME ...]                                  rewrite the reference traces
@@ -42,13 +42,13 @@ def text(path):
     return path.read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def record(path, inputs=None, limit=tracer.STEP_LIMIT):
+def record(path, inputs=None, limit=tracer.STEP_LIMIT, seed=0, time=0):
     """Runs a program and returns the lines of its trace and its timing summary."""
     given = path.with_suffix(".in")
     if inputs is None:
         inputs = text(given).splitlines() if given.exists() else []
     source = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else path.name
-    sim = tracer.load(text(path))
+    sim = tracer.load(text(path), seed=seed, time=time)
     lines = list(tracer.run(sim, inputs, source, limit))
     view = sim.timing.view()
     timing = {"stats": view["stats"], "l1i": view["cache"]["l1i"]["stats"], "l1d": view["cache"]["l1d"]["stats"]}
@@ -114,7 +114,7 @@ def _positive(value):
 
 def cmd_run(args):
     inputs = text(pathlib.Path(args.input)).splitlines() if args.input else None
-    lines, _ = record(pathlib.Path(args.file).resolve(), inputs, args.limit)
+    lines, _ = record(pathlib.Path(args.file).resolve(), inputs, args.limit, args.seed, args.time)
     data = "\n".join(lines) + "\n"
     if args.out:
         pathlib.Path(args.out).write_bytes(data.encode("ascii"))
@@ -174,6 +174,8 @@ def main(argv=None):
     run.add_argument("file")
     run.add_argument("--input", help="a file of input lines (default: FILE with the suffix .in, if there is one)")
     run.add_argument("--limit", type=_positive, default=tracer.STEP_LIMIT, help="stop after this many instructions")
+    run.add_argument("--seed", type=int, default=0, help="where random numbers without a seed of the program's start (default: 0)")
+    run.add_argument("--time", type=int, default=0, help="milliseconds since 1970 when the program first asks (default: 0)")
     run.add_argument("--out", help="write here instead of to the terminal")
     run.set_defaults(do=cmd_run)
     diff = commands.add_parser("diff", help="show the first difference between two traces")

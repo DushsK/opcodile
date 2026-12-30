@@ -20,6 +20,7 @@ import uuid
 
 from backend.isa import DEFAULT, module
 from backend.isa.base import MAX_STEPS, LoadError
+from backend.random_streams import SEED_MAX, SEED_MIN
 from backend.timing_model import ConfigError, CycleError
 
 logger = logging.getLogger(__name__)
@@ -139,9 +140,14 @@ class Session:
             raise BadRequest("'data_segment' must be a string of hex bytes.")
         if entry is not None and type(entry) is not int:
             raise BadRequest("'entry_point' must be an address as a number, or null.")
+        seed, before = data.get("seed"), self.simulator.seed
+        if seed is not None and (type(seed) is not int or not SEED_MIN <= seed <= SEED_MAX):
+            raise BadRequest(f"'seed' must be a whole number from {SEED_MIN} to {SEED_MAX}, or null.")
+        self.simulator.seed = seed
         try:
             self.simulator.load_program([w["hex"] for w in words], segment, entry_point=entry)
         except LoadError as e:
+            self.simulator.seed = before
             return 400, {"error": str(e)}
         self._end_run()
         return 200, self._state()

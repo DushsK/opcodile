@@ -16,6 +16,7 @@ export const PROGRAMS = {
   endless: 'main:\n    addi $t0, $t0, 1\n    j main\n',
   /** 4,003 instructions: some tenths of a second. */
   brief: 'main:\n    li $t0, 2000\nloop:\n    addi $t0, $t0, -1\n    bgtz $t0, loop\n    li $v0, 10\n    syscall\n',
+  draw: 'main:\n    li $v0, 41\n    syscall\n    li $v0, 1\n    syscall\n    li $v0, 10\n    syscall\n',
   tiny: 'main:\n    li $v0, 10\n    syscall\n',
   echo: 'main:\n    li $v0, 5\n    syscall\n    move $a0, $v0\n    li $v0, 1\n    syscall\n    li $v0, 10\n    syscall\n',
 };
@@ -102,6 +103,21 @@ export const contract: { name: string; check: (make: () => Engine, quiet: number
       assert.equal((await engine.state()).state, 'loaded'); // the program before it is still there
       const { errors } = await engine.assemble('main:\n    frobnicate $t0\n');
       assert.equal(errors.length, 1);
+      engine.dispose();
+    },
+  },
+  {
+    name: 'a seed for random numbers',
+    check: async (make) => {
+      const engine = new Client(make()).engine;
+      const program = await engine.assemble(PROGRAMS.draw);
+      const run = async (seed?: number | null) => { await engine.load(program, seed); return engine.step(100); };
+      const first = await run();
+      assert.equal(first.state, 'finished');
+      assert.equal(typeof first.random_seed, 'number');
+      assert.equal((await run(first.random_seed)).output, first.output);
+      assert.equal((await run(42)).output, '-1170105035'); // what MARS prints for this seed
+      assert.notEqual((await run(null)).random_seed, 42); // one time in a million it is
       engine.dispose();
     },
   },

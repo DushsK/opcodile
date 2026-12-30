@@ -43,6 +43,8 @@ class Machine(Protocol):
     termination_reason: Optional[str]
     breakpoints: set                # addresses; the caller fills these two sets
     watchpoints: set
+    seed: Optional[int]             # of random numbers; None: another in each run. The caller sets it before a load
+    clock: Any                      # a function giving the time in milliseconds since 1970; the caller may replace it
     config: dict                    # the timing model's configuration
     pc: int
     instructions: list              # the loaded words

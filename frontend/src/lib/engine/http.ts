@@ -81,8 +81,8 @@ export class HttpEngine implements Engine {
 
   assemble(source: string) { return this.request<AssembleResult>('/assemble', { assembly: source }); }
   disassemble(words: string[]) { return this.request<DisassembleResult>('/disassemble', { machine_code: words }); }
-  load(r: AssembleResult) {
-    return this.ending('/simulate/load', { machine_code: r.machine_code, data_segment: r.data_segment, entry_point: r.entry_point ?? null });
+  load(r: AssembleResult, seed: number | null = null) {
+    return this.ending('/simulate/load', { machine_code: r.machine_code, data_segment: r.data_segment, entry_point: r.entry_point ?? null, seed });
   }
   step(count = 1) { return this.request<SimState>('/simulate/step', { count }); }
   stepBack() { return this.request<SimState>('/simulate/step_backward', {}); }

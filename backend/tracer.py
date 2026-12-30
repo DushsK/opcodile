@@ -18,8 +18,20 @@ _TEXT_BASE = re.compile(r"^#! text_base: (0x[0-9a-fA-F]{8})\s*$", re.M)
 _WORD = re.compile(r"#=\s*(0x[0-9a-fA-F]{8})\b")
 
 
-def load(source, isa=DEFAULT):
-    """A simulator with the assembled program loaded. Raises ValueError if it has errors."""
+class Clock:
+    """The time in a trace: first, and one millisecond more at each later look at it."""
+
+    def __init__(self, first):
+        self.first = self.now = first
+
+    def __call__(self):
+        now, self.now = self.now, self.now + 1
+        return now
+
+
+def load(source, isa=DEFAULT, seed=0, time=0):
+    """A simulator with the assembled program loaded. Raises ValueError if it has errors. seed and time are what the
+    program's random numbers and its clock start from, so that every run of it gives the same trace."""
     isa = module(isa)
     start = isa.environment["start"]
     built = isa.assembler().assemble(source)
@@ -40,6 +52,7 @@ def load(source, isa=DEFAULT):
     if entry is not None:
         entry += text_base - start["text"]
     sim = isa.machine()
+    sim.seed, sim.clock = seed, Clock(time)
     sim.load_program(words, built["data_segment"], base_text=text_base, base_data=start["data"], entry_point=entry)
     return sim
 
@@ -59,6 +72,10 @@ def header(sim, inputs=(), source=None):
             obj["reset"][file] = [[number, trace.word(value)] for number, value in registers]
     if inputs:
         obj["input"] = list(inputs)
+    if sim.seed:
+        obj["seed"] = sim.seed
+    if sim.clock.first:
+        obj["time"] = sim.clock.first
     if source is not None:
         obj["source"] = source
     return obj
@@ -84,7 +101,9 @@ def retire(sim, inputs=(), limit=STEP_LIMIT):
 def run(sim, inputs=(), source=None, limit=STEP_LIMIT):
     """Yields the lines of the trace of a program that load() has just loaded."""
     inputs = list(inputs)
-    yield trace.canonical(header(sim, inputs, source))
+    first = header(sim, inputs, source)
+    trace.validate(first)           # the caller chose the seed and the time
+    yield trace.canonical(first)
     count = 0
     for record in retire(sim, inputs, limit):
         yield trace.canonical(trace.to_json(record, count, sim.isa.table))

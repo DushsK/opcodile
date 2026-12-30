@@ -17,6 +17,8 @@ export default function Console() {
   const rejected = waiting && !!sim?.error;
   const kind = sim?.input_kind ?? null;
   const output = sim?.output ?? '';
+  const kept = useStudio((s) => s.seed);
+  const seed = kept ?? sim?.random_seed;
 
   // Not while the arrow keys go along the tabs: they would end here
   useEffect(() => { if (waiting && !document.activeElement?.matches('#tab-console:focus-visible')) inputRef.current?.focus(); }, [waiting]);
@@ -40,6 +42,12 @@ export default function Console() {
         {sim?.state === 'finished' && <span className="block mt-2 text-ink-3 font-sans text-[12.5px]">{sim.termination_reason ?? `Program finished${sim.exit_code !== null && sim.exit_code !== undefined ? ` with exit code ${sim.exit_code}` : ''}.`}</span>}
         {sim?.state === 'error' && sim.error && <span className="block mt-2 text-correction font-sans text-[13px]">{sim.error}</span>}
       </pre>
+      {seed !== undefined && seed !== null && (
+        <label className="self-start inline-flex items-center gap-2 text-[13px] text-ink-2 cursor-pointer">
+          <input type="checkbox" checked={kept !== null} onChange={(e) => useStudio.getState().setSeed(e.target.checked ? seed : null)} className="w-4 h-4 accent-[var(--plate)]" />
+          <span>Same random numbers in every run <span className="text-ink-3">(seed {seed})</span></span>
+        </label>
+      )}
       <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
         <label className="flex-1 flex flex-col gap-1">
           <span className={`text-[12.5px] ${waiting ? 'text-control font-semibold' : 'text-ink-3'}`}>

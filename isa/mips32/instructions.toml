@@ -1538,7 +1538,7 @@ origin = "MIPS I"
 group = "System"
 rtl = "Service chosen by $v0 runs"
 does = "Ask the environment for the service numbered in $v0"
-note = "Arguments go in $a0–$a3 or $f12; results come back in $v0 or $f0."
+note = "Arguments go in $a0–$a3 or $f12; results come back in $v0, $f0 or, for the time and random numbers, $a0."
 
 [[instruction]]
 name = "break"

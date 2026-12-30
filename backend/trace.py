@@ -9,6 +9,7 @@ import json
 from collections import deque
 
 from backend.isa import codec
+from backend.random_streams import SEED_MAX, SEED_MIN
 
 FORMAT = "opcodile-retire"
 VERSION = 1
@@ -204,7 +205,8 @@ def _check_header(obj):
     _need(obj.get("trace") == FORMAT, "header", f"trace must be {FORMAT!r}")
     _need(_is_int(obj.get("version")) and obj["version"] == VERSION, "header",
           f"this reads version {VERSION}, not {obj.get('version')!r}")
-    _check_keys(obj, "header", ("trace", "version", "isa", "machine", "image", "reset"), ("input", "source"))
+    _check_keys(obj, "header", ("trace", "version", "isa", "machine", "image", "reset"),
+                ("input", "seed", "time", "source"))
     _check_text(obj["isa"], "header.isa")
     machine, image, reset = obj["machine"], obj["image"], obj["reset"]
     _check_keys(machine, "header.machine", ("byte_order", "delay_slots"))
@@ -226,6 +228,10 @@ def _check_header(obj):
         _need(isinstance(obj["input"], list) and obj["input"], "header.input", "expected a list of lines, or no key at all")
         for line in obj["input"]:
             _check_text(line, "header.input")
+    for key, lowest, highest in (("seed", SEED_MIN, SEED_MAX), ("time", 1, (1 << 63) - 1)):
+        if key in obj:
+            _need(_is_int(obj[key]) and lowest <= obj[key] <= highest and obj[key] != 0, f"header.{key}",
+                  f"expected a number from {lowest} to {highest}, or no key at all for 0, got {obj[key]!r}")
     if "source" in obj:
         _check_text(obj["source"], "header.source")
 

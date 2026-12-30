@@ -44,7 +44,7 @@ It runs in the browser with nothing to install. Unlike ISA-level simulators such
 
 Fixed constraints:
 
-- **MARS/SPIM compatible:** syscalls 1–17 and 34–36, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
+- **MARS/SPIM compatible:** syscalls 1–17, 30, 34–36 and 40–44, assembler directives and pseudo-instruction expansion follow MARS/SPIM conventions.
 - **One simulator, in Python:** it assembles and simulates inside the page, in a Web Worker, so the app needs no server and a program never leaves the browser. The same code runs behind Flask (REST and WebSockets) for development. The frontend reaches either through one interface and never simulates by itself.
 - **Free-tier hosting:** it must run on a free plan. The app is a static site, so any static host will do; Cloudflare is the one chosen, and nothing in the app depends on it.
 

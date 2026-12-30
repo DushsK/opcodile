@@ -525,13 +525,22 @@ def test_globl_declares_each_name(assembler, names):
 
 @pytest.mark.parametrize("code", [
     "helper: jr $ra\nmain: li $v0, 10\nsyscall\n",                          # main is not global
-    ".globl main\nli $v0, 10\nsyscall\n",                                   # no main label
     ".globl main\n.data\nmain: .word 1\n.text\nli $v0, 10\nsyscall\n",       # main is data
 ])
 def test_entry_point_is_none_unless_main_is_a_global_instruction_label(assembler, code):
     result = assembler.assemble(code)
     assert not result["errors"], result["errors"]
     assert result["entry_point"] is None
+
+
+@pytest.mark.parametrize("source, line, name", [
+    (".globl mian\nmain: li $v0, 10\nsyscall", 1, "mian"),
+    ("main: nop\n.globl main, x+4", 2, "x+4"),
+    ("nop\n.globl $t0", 2, "$t0"),
+])
+def test_globl_needs_the_name_of_a_label(assembler, source, line, name):
+    errors = assembler.assemble(source)["errors"]
+    assert [(e["line"], e["message"]) for e in errors] == [(line, f"No label is called '{name}', so it cannot be declared with .globl")]
 
 
 # What MARS 4.5 prints for `li $a0, N` and `lw $a0, x` with `x: .word N`

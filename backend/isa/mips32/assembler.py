@@ -333,6 +333,8 @@ class MipsAssembler:
         self.errors = []
         self._start_pass()
 
+        declared = []       # the .globl lines and their names
+
         logger.debug("--- Starting First Pass ---")
         for line_obj in lines_data:
             self._enter_file(line_obj['filename'])
@@ -383,9 +385,9 @@ class MipsAssembler:
                  if directive in [".globl", ".extern"]:
                      if not args:
                          self._add_error(line_num, f"Directive '{directive}' requires at least one symbol argument", original_text)
-                     else:
-                         logger.debug(f"Pass 1: Parsed '{directive}' for symbols: {', '.join(args)}")
-                         if directive == ".globl": self.global_symbols.update(args)
+                     elif directive == ".globl":
+                         self.global_symbols.update(args)
+                         declared.append((line_obj, args))
                      # These directives do not take space or change the current address
                      self.parsed_lines.append(parsed) # Store parsed line
                      continue # Move to next line
@@ -453,6 +455,11 @@ class MipsAssembler:
 
             # Store the parsed line info after processing (ensure this is done for all valid parsed types)
             self.parsed_lines.append(parsed)
+        for line_obj, names in declared:
+            self._file = line_obj['filename']
+            for name in names:
+                if name not in self.symbol_table:
+                    self._add_error(line_obj['line_num'], f"No label is called '{name}', so it cannot be declared with .globl", line_obj['text'])
         logger.debug("--- First Pass Complete ---")
 
 

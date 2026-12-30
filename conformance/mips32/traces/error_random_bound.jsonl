@@ -1,0 +1,6 @@
+{"image":{"data":"","data_base":"0x10010000","entry":"0x00400000","text":["0x24040000","0x24050000","0x2402002a","0x0000000c"],"text_base":"0x00400000"},"isa":"mips32","machine":{"byte_order":"little","delay_slots":false},"reset":{"brk":"0x10040000","cp0":[[12,"0x0000ff11"]],"gpr":[[28,"0x10008000"],[29,"0x7fffeffc"]]},"source":"conformance/mips32/programs/error_random_bound.asm","trace":"opcodile-retire","version":1}
+{"gpr":[[4,"0x00000000"]],"insn":"0x24040000","name":"addiu","next_pc":"0x00400004","order":0,"pc":"0x00400000"}
+{"gpr":[[5,"0x00000000"]],"insn":"0x24050000","name":"addiu","next_pc":"0x00400008","order":1,"pc":"0x00400004"}
+{"gpr":[[2,"0x0000002a"]],"insn":"0x2402002a","name":"addiu","next_pc":"0x0040000c","order":2,"pc":"0x00400008"}
+{"cp0":[[12,"0x0000ff13"],[13,"0x00000020"],[14,"0x0040000c"]],"halt":"error","insn":"0x0000000c","name":"syscall","next_pc":"0x0040000c","order":3,"pc":"0x0040000c","trap":{"exc":8}}
+{"end":{"message":"Runtime exception at 0x0040000c: Upper bound of range cannot be negative (syscall 42)","records":4,"state":"error"}}

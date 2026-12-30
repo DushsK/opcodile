@@ -12,7 +12,7 @@ import pytest
 
 from backend import trace
 from backend.isa.mips32 import machine
-from backend.isa.mips32._table import INSTRUCTIONS
+from backend.isa.mips32._table import ENVIRONMENT, INSTRUCTIONS
 from backend.tests.test_trace import SPEC
 from tools import traces
 
@@ -83,7 +83,7 @@ def test_every_exception_is_raised_with_and_without_a_handler(covered):
 
 
 def test_every_syscall_and_every_kind_of_console_effect_appears(covered):
-    assert set(range(1, 18)) <= covered["services"]
+    assert {s["number"] for s in ENVIRONMENT["syscalls"]} <= covered["services"]
     assert covered["env"] == {"out", "in", "rejected", "echo", "mem", "brk"}
     assert covered["states"] == {"finished", "error"}
 

@@ -22,7 +22,7 @@ if str(ROOT) not in sys.path:
 from backend.session import Session  # noqa: E402
 from tools import traces  # noqa: E402
 
-WALKED = ("count", "files", "exceptions_handled", "float_convert")     # besides every program that reads input
+WALKED = ("count", "files", "exceptions_handled", "float_convert", "random_numbers")     # besides every program that reads input
 WALK_LIMIT = 150
 INPUTS = {"int": "5", "float": "2.5", "double": "3.25", "string": "hello world", "char": "x"}
 
@@ -39,6 +39,7 @@ next: sw $t0, 0($t1)
  syscall
 """
 READ = ".text\nmain: li $v0, 5\n syscall\n move $a0, $v0\n li $v0, 1\n syscall\n li $v0, 10\n syscall\n"
+DRAW = ".text\nmain: li $v0, 41\n syscall\n li $v0, 1\n syscall\n li $v0, 10\n syscall\n"
 LOOP = ".text\nmain: li $t0, 0\nloop: addiu $t0, $t0, 1\n b loop\n"
 TRAP = ".text\nmain: li $t0, 1\n lw $t1, 0($t0)\n"
 
@@ -73,10 +74,10 @@ class Script:
     def digest(value):
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
 
-    def load(self, name, source):
+    def load(self, name, source, **more):
         program = self.ask(f"{name}: assemble", "assemble", {"assembly": source}, brief=True)
         self.ask(f"{name}: disassemble", "disassemble", {"machine_code": [w["hex"] for w in program["machine_code"]]}, brief=True)
-        return self.ask(f"{name}: load", "load", {k: program[k] for k in ("machine_code", "data_segment", "entry_point")})
+        return self.ask(f"{name}: load", "load", {**{k: program[k] for k in ("machine_code", "data_segment", "entry_point")}, **more})
 
     def walk(self, name, source, lines):
         """Steps a program to its end, or WALK_LIMIT steps, and then all the way back."""
@@ -132,6 +133,12 @@ class Script:
                 self.walk(name, traces.text(path), traces.text(given).splitlines() if given.exists() else [])
         self.walk("trap", TRAP, [])
         ask("trap: step after the error", "step")
+
+        for seed in (7, -(1 << 31)):
+            self.load(f"draw from {seed}", DRAW, seed=seed)
+            self.run(f"draw from {seed}: to its end")
+        for seed in ("7", 1.5, True, 1 << 31):
+            ask(f"draw: the seed {seed!r}", "load", {"machine_code": [{"hex": "0x0"}], "data_segment": "", "seed": seed})
 
         self.load("read", READ)
         self.run("read: until it reads")

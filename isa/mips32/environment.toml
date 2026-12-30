@@ -291,6 +291,11 @@ name = "exit2"
 args = "$a0 = exit code"
 
 [[syscall]]
+number = 30
+name = "system_time"
+result = "$a0, $a1 = low and high word of the milliseconds since 1970"
+
+[[syscall]]
 number = 34
 name = "print_hex"
 args = "$a0 = integer, printed as 0x and 8 hexadecimal digits"
@@ -304,3 +309,32 @@ args = "$a0 = integer, printed as 32 binary digits"
 number = 36
 name = "print_unsigned"
 args = "$a0 = integer, printed as unsigned decimal"
+
+[[syscall]]
+number = 40
+name = "set_seed"
+args = "$a0 = number of the stream, $a1 = seed"
+
+[[syscall]]
+number = 41
+name = "random_int"
+args = "$a0 = number of the stream"
+result = "$a0 = any integer"
+
+[[syscall]]
+number = 42
+name = "random_int_range"
+args = "$a0 = number of the stream, $a1 = bound"
+result = "$a0 = integer from 0 up to bound − 1"
+
+[[syscall]]
+number = 43
+name = "random_float"
+args = "$a0 = number of the stream"
+result = "$f0 = float from 0 up to, not including, 1"
+
+[[syscall]]
+number = 44
+name = "random_double"
+args = "$a0 = number of the stream"
+result = "$f0 = double from 0 up to, not including, 1"
